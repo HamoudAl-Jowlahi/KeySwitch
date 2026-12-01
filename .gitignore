@@ -1,0 +1,14 @@
+# Rust / Cargo build artifacts
+/target/
+
+# Tauri auto-generated schemas
+/gen/
+
+# Backup binaries
+*.bak*.exe
+*.old.exe
+*.prev.exe
+
+# OS files
+.DS_Store
+Thumbs.db

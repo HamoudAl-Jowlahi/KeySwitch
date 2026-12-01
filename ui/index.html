@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KeySwitch — نظام تبديل لغة الكيبورد الذكي</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">
+          <img src="icon.png" alt="KeySwitch" class="brand-logo-img" />
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>KeySwitch</h1>
+            <span class="admin-badge" id="adminBadge" hidden data-i18n="adminBadge">مسؤول</span>
+          </div>
+          <p data-i18n="subtitle">نظام تبديل لغة الكيبورد الذكي</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <!-- Live Active Window Pill -->
+        <div class="live-pill" id="livePill" title="آخر نافذة نشطة تم رصدها">
+          <span class="pulse-dot" id="liveDot"></span>
+          <span class="live-text" id="liveText" data-i18n="waitingWindow">في انتظار التنقل بين التطبيقات...</span>
+        </div>
+
+        <!-- Global Offline AI Quick Toggle -->
+        <button class="global-ai-btn" id="globalAiBtn" title="تفعيل التصحيح التلقائي بالذكاء الاصطناعي لكل تطبيقات النظام (يعمل 100% أوفلاين بدون إنترنت)">
+          <span data-i18n="globalAiBtn">✨ ذكاء اصطناعي شامل (أوفلاين)</span>
+        </button>
+
+        <!-- Master Toggle -->
+        <label class="master-toggle" title="تفعيل أو إيقاف التبديل التلقائي">
+          <input type="checkbox" id="masterToggle" checked />
+          <span class="toggle-track">
+            <span class="toggle-thumb"></span>
+          </span>
+          <span class="toggle-label" id="masterLabel" data-i18n="statusActive">مفعّل</span>
+        </label>
+
+        <!-- UI Language Switch -->
+        <button class="icon-btn" id="uiLangBtn" title="تغيير لغة الواجهة">EN</button>
+
+        <!-- Settings Button -->
+        <button class="icon-btn" id="settingsBtn" title="الإعدادات">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Prominent Flagship Feature: Smart Alert Mode -->
+    <section class="smart-alert-banner" id="smartAlertBanner">
+      <div class="smart-alert-content">
+        <div class="smart-alert-icon-wrap" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            <path d="M2 8c0-2.2.7-4.3 2-6"></path>
+            <path d="M22 8a10 10 0 0 0-2-6"></path>
+          </svg>
+        </div>
+        <div class="smart-alert-text">
+          <div class="smart-alert-title-row">
+            <h2 data-i18n="smartAlertTitle">وضع التنبيه الذكي</h2>
+            <span class="smart-alert-badge" data-i18n="smartAlertBadge">الأهم · يطبّق على كل البرامج</span>
+            <span class="smart-alert-state-pill" id="smartAlertStatePill" data-i18n="smartAlertOff">غير مفعّل</span>
+          </div>
+          <p data-i18n="smartAlertDesc">
+            يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ، فيومض الشاشة سريعاً ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ لتحويل النص وقلب اللغة فوراً، أو المسافة Space للإبقاء عليه.
+          </p>
+        </div>
+      </div>
+
+      <label class="smart-alert-switch" title="تفعيل أو إيقاف وضع التنبيه الذكي على كل البرامج">
+        <input type="checkbox" id="smartAlertToggle" />
+        <span class="smart-switch-track">
+          <span class="smart-switch-thumb"></span>
+        </span>
+      </label>
+    </section>
+
+    <!-- Stats Row -->
+    <section class="stats-bar">
+      <div class="stat-card">
+        <span class="stat-value" id="statTotal">0</span>
+        <span class="stat-label" data-i18n="statTotal">إجمالي التطبيقات</span>
+      </div>
+      <div class="stat-card accent">
+        <span class="stat-value" id="statConfigured">0</span>
+        <span class="stat-label" data-i18n="statConfigured">تطبيقات مضبوطة</span>
+      </div>
+      <div class="stat-card green">
+        <span class="stat-value" id="statRunning">0</span>
+        <span class="stat-label" data-i18n="statRunning">تعمل الآن</span>
+      </div>
+      <div class="stat-card layouts-card">
+        <div class="layouts-badges" id="installedLayoutsBadges"></div>
+        <span class="stat-label" data-i18n="statLayouts">لغات الكيبورد المثبّتة</span>
+      </div>
+    </section>
+
+    <!-- Controls Toolbar -->
+    <section class="toolbar">
+      <div class="search-box">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="text"
+          id="searchInput"
+          placeholder="ابحث عن تطبيق... (مثال: Visual Studio, Photoshop, AutoCAD)"
+          data-i18n-placeholder="searchPlaceholder"
+        />
+        <button class="clear-search" id="clearSearchBtn" hidden>&times;</button>
+      </div>
+
+      <div class="filter-pills">
+        <button class="pill active" data-filter="all" data-i18n="filterAll">الكل</button>
+        <button class="pill" data-filter="configured" data-i18n="filterConfigured">المضبوطة</button>
+        <button class="pill" data-filter="running" data-i18n="filterRunning">الجارية الآن</button>
+      </div>
+
+      <div class="toolbar-buttons">
+        <button class="btn btn-primary" id="addCustomBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span data-i18n="addCustom">إضافة تطبيق (.exe)</span>
+        </button>
+        <button class="btn btn-ghost" id="refreshBtn" title="تحديث قائمة التطبيقات">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span data-i18n="refresh">تحديث</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Apps List -->
+    <main class="apps-container" id="appsList">
+      <div class="loading-state" data-i18n="loading">جاري فحص التطبيقات المثبّتة...</div>
+    </main>
+
+    <!-- Footer Hint -->
+    <footer class="footer-bar">
+      <span data-i18n="footerHint">عند إغلاق النافذة (×)، يستمر KeySwitch بالعمل في الخلفية من شريط المهام (System Tray).</span>
+    </footer>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 data-i18n="settingsTitle">إعدادات KeySwitch</h2>
+        <button class="close-modal" id="closeSettingsBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong data-i18n="settingStartup">التشغيل التلقائي مع ويندوز</strong>
+            <span data-i18n="settingStartupDesc">تشغيل التطبيق تلقائياً عند تسجيل الدخول إلى Windows</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="settingStartup" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong data-i18n="settingMinimized">البدء مصغّراً في الخلفية</strong>
+            <span data-i18n="settingMinimizedDesc">إخفاء لوحة التحكم عند التشغيل والبقاء في شريط المهام</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="settingMinimized" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong data-i18n="settingDefaultLang">التطبيقات غير المضبوطة</strong>
+            <span data-i18n="settingDefaultLangDesc">ماذا يحدث عند الانتقال لتطبيق ليس له قاعدة محددة</span>
+          </div>
+          <select class="select-input" id="settingDefaultHkl"></select>
+        </div>
+
+        <div class="info-note">
+          <strong data-i18n="adminNoteTitle">ملاحظة حول تطبيقات المدير (Administrator):</strong>
+          <p data-i18n="adminNoteDesc">إذا كان هناك تطبيق يعمل بصلاحيات المسؤول (مثل Visual Studio كمسؤول)، فستحتاج لتشغيل KeySwitch أيضاً كمسؤول ليسمح ويندوز بتبديل لغة الكيبورد داخله.</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="saveSettingsBtn" data-i18n="save">حفظ الإعدادات</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

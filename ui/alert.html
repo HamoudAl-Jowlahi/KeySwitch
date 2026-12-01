@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>KeySwitchSmartAlertOverlay</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "Segoe UI", "Tahoma", system-ui, sans-serif;
+    }
+
+    /* Quick peripheral screen flash */
+    .screen-flash {
+      position: fixed;
+      inset: 0;
+      opacity: 0;
+      border: 3px solid rgba(56, 189, 248, 0.85);
+      box-shadow:
+        inset 0 0 85px rgba(56, 189, 248, 0.48),
+        inset 0 0 32px rgba(168, 85, 247, 0.62);
+      background: radial-gradient(circle at 50% 18%, rgba(139, 92, 246, 0.16), transparent 65%);
+    }
+
+    .screen-flash.animate {
+      animation: quickFlash 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes quickFlash {
+      0% { opacity: 0; }
+      28% { opacity: 1; }
+      55% { opacity: 0.35; }
+      78% { opacity: 0.85; }
+      100% { opacity: 0; }
+    }
+
+    /* Frosted Glass HUD Alert Card */
+    .hud-wrapper {
+      position: fixed;
+      top: 56px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: center;
+      padding: 0 20px;
+    }
+
+    .glass-card {
+      position: relative;
+      overflow: hidden;
+      min-width: 450px;
+      max-width: 660px;
+      padding: 18px 28px 16px;
+      border-radius: 22px;
+      background:
+        linear-gradient(125deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 42%, transparent 62%),
+        linear-gradient(135deg, rgba(15, 23, 42, 0.82), rgba(30, 27, 75, 0.76));
+      backdrop-filter: blur(26px) saturate(190%);
+      -webkit-backdrop-filter: blur(26px) saturate(190%);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      box-shadow:
+        0 24px 60px rgba(2, 6, 23, 0.62),
+        0 0 38px rgba(56, 189, 248, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.32);
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      opacity: 0;
+      transform: translateY(-16px) scale(0.96);
+      transition: opacity 150ms ease, transform 170ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .glass-card.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .alert-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+      color: #ffffff;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    }
+
+    .bell-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 14px #38bdf8;
+      animation: pulseGlow 1.2s infinite alternate;
+    }
+
+    @keyframes pulseGlow {
+      from { transform: scale(0.9); opacity: 0.75; }
+      to { transform: scale(1.2); opacity: 1; }
+    }
+
+    .preview-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: rgba(2, 6, 23, 0.48);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      font-size: 14px;
+      max-width: 100%;
+    }
+
+    .typed-bad {
+      color: #fca5a5;
+      text-decoration: line-through;
+      opacity: 0.85;
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .arrow-sep {
+      color: #94a3b8;
+      font-weight: 700;
+    }
+
+    .converted-good {
+      color: #6ee7b7;
+      font-weight: 800;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: #e2e8f0;
+      padding-top: 2px;
+    }
+
+    .action-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .kbd-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 10px;
+      border-radius: 7px;
+      font-family: "Segoe UI", Consolas, sans-serif;
+      font-size: 12px;
+      font-weight: 800;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    }
+
+    .kbd-enter {
+      background: linear-gradient(135deg, #2563eb, #7c3aed);
+      color: #fff;
+      border-color: rgba(167, 139, 250, 0.6);
+    }
+
+    .kbd-space {
+      background: rgba(51, 65, 85, 0.75);
+      color: #cbd5e1;
+    }
+
+    .divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+  </style>
+</head>
+<body>
+  <div class="screen-flash" id="screenFlash"></div>
+
+  <div class="hud-wrapper">
+    <div class="glass-card" id="glassCard">
+      <div class="alert-header">
+        <span class="bell-dot"></span>
+        <span id="headlineText">أنت تكتب الآن باللغة العربية</span>
+      </div>
+
+      <div class="preview-pill">
+        <span class="typed-bad" id="typedPreview"></span>
+        <span class="arrow-sep">⟵</span>
+        <span class="converted-good" id="convertedPreview"></span>
+      </div>
+
+      <div class="actions-row">
+        <div class="action-item">
+          <span>إذا أردت العكس اضغط</span>
+          <span class="kbd-key kbd-enter">Enter ↵</span>
+          <span id="targetLangHint"></span>
+        </div>
+        <span class="divider"></span>
+        <div class="action-item">
+          <span>إذا لا اضغط</span>
+          <span class="kbd-key kbd-space">المسافة Space</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { listen } = window.__TAURI__.event;
+    const flashEl = document.getElementById("screenFlash");
+    const cardEl = document.getElementById("glassCard");
+    const headlineEl = document.getElementById("headlineText");
+    const typedEl = document.getElementById("typedPreview");
+    const convertedEl = document.getElementById("convertedPreview");
+    const targetHintEl = document.getElementById("targetLangHint");
+
+    let cardTimer = null;
+
+    listen("smart-alert-show", (event) => {
+      const p = event.payload;
+      headlineEl.textContent = `أنت الآن تكتب باللغة ${p.current_lang_ar}`;
+      typedEl.textContent = p.typed_preview;
+      convertedEl.textContent = p.converted_preview;
+      targetHintEl.textContent = `(للتحويل إلى ${p.target_lang_ar})`;
+
+      if (cardTimer) {
+        clearTimeout(cardTimer);
+        cardTimer = null;
+      }
+
+      if (p.play_flash) {
+        cardEl.classList.remove("visible");
+        flashEl.classList.remove("animate");
+        void flashEl.offsetWidth;
+        flashEl.classList.add("animate");
+        cardTimer = setTimeout(() => {
+          cardEl.classList.add("visible");
+          cardTimer = null;
+        }, 95);
+      } else {
+        cardEl.classList.add("visible");
+      }
+    });
+
+    listen("smart-alert-hide", () => {
+      if (cardTimer) {
+        clearTimeout(cardTimer);
+        cardTimer = null;
+      }
+      cardEl.classList.remove("visible");
+      flashEl.classList.remove("animate");
+    });
+  </script>
+</body>
+</html>

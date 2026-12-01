@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2/capability",
+  "identifier": "default",
+  "description": "Default capabilities for KeySwitch main and smart-alert windows",
+  "windows": ["main", "alert"],
+  "permissions": [
+    "core:default",
+    "dialog:default"
+  ]
+}
