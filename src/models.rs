@@ -90,10 +90,30 @@ impl Default for AppSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SmartMemoryEntry {
+    /// Original typed word/phrase in the user's intended script
+    pub word: String,
+    /// Script code ("ar" or "en")
+    pub script: String,
+    /// How many times the user cancelled/undid a suggested correction for this word
+    pub dismiss_count: u32,
+    /// How many times the user accepted conversion (`Enter`) before locking
+    #[serde(default)]
+    pub accept_count: u32,
+    /// Learned confidence (0..=100) that this word is intentional user style
+    pub confidence: u8,
+    /// Permanently protected (either pinned manually via `Shift` or learned via repeated cancellations)
+    pub locked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PersistedConfig {
     pub settings: AppSettings,
     /// Map keyed by lowercase exe_name (e.g. "code.exe")
     pub rules: HashMap<String, AppRule>,
+    /// Adaptive Smart Memory entries keyed by canonical `"ar:<norm>"` or `"en:<lower>"`
+    #[serde(default)]
+    pub smart_memory: HashMap<String, SmartMemoryEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,11 +127,34 @@ pub struct ActiveWindowEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InitialStatePayload {
+    pub app_version: String,
     pub settings: AppSettings,
     pub layouts: Vec<KeyboardLayoutInfo>,
     pub apps: Vec<AppEntry>,
     pub active_window: Option<ActiveWindowEvent>,
     pub is_admin: bool,
+    pub smart_memory_count: usize,
+    pub available_update: Option<UpdateInfoPayload>,
+    pub just_updated_to: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateInfoPayload {
+    pub current_version: String,
+    pub latest_version: String,
+    pub release_title: String,
+    pub release_notes: String,
+    pub download_url: String,
+    pub html_url: String,
+    pub asset_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateProgressPayload {
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,4 +164,10 @@ pub struct SmartAlertPayload {
     pub typed_preview: String,
     pub converted_preview: String,
     pub play_flash: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartMemorySavedPayload {
+    pub word: String,
+    pub auto_learned: bool,
 }

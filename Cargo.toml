@@ -1,6 +1,6 @@
 [package]
 name = "keyswitch"
-version = "1.0.0"
+version = "1.1.0"
 description = "Automatic per-application Windows keyboard layout switcher"
 authors = ["KeySwitch"]
 edition = "2021"
@@ -32,6 +32,7 @@ features = [
     "Win32_Graphics_Gdi",
     "Win32_System_Registry",
     "Win32_Storage_FileSystem",
+    "Win32_Networking_WinHttp",
 ]
 
 [profile.release]

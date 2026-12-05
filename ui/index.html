@@ -17,6 +17,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1>KeySwitch</h1>
+            <span class="version-badge" id="versionBadge">v1.1.0</span>
             <span class="admin-badge" id="adminBadge" hidden data-i18n="adminBadge">مسؤول</span>
           </div>
           <p data-i18n="subtitle">نظام تبديل لغة الكيبورد الذكي</p>
@@ -24,6 +25,12 @@
       </div>
 
       <div class="topbar-actions">
+        <!-- Top Update Available Pill (VS Code style) -->
+        <button class="top-update-pill" id="topUpdateBtn" hidden>
+          <span>⬆️</span>
+          <span id="topUpdateText">تحديث جديد</span>
+        </button>
+
         <!-- Live Active Window Pill -->
         <div class="live-pill" id="livePill" title="آخر نافذة نشطة تم رصدها">
           <span class="pulse-dot" id="liveDot"></span>
@@ -73,9 +80,10 @@
             <h2 data-i18n="smartAlertTitle">وضع التنبيه الذكي</h2>
             <span class="smart-alert-badge" data-i18n="smartAlertBadge">الأهم · يطبّق على كل البرامج</span>
             <span class="smart-alert-state-pill" id="smartAlertStatePill" data-i18n="smartAlertOff">غير مفعّل</span>
+            <span class="smart-memory-pill" id="smartMemoryPill">🧠 الذاكرة الذكية نشطة</span>
           </div>
           <p data-i18n="smartAlertDesc">
-            يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ، فيومض الشاشة سريعاً ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ لتحويل النص وقلب اللغة فوراً، أو المسافة Space للإبقاء عليه.
+            يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ للتحويل، أو Space للإلغاء، أو انقر Shift ⇧ لحفظ الكلمة في الذاكرة الذكية نهائياً.
           </p>
         </div>
       </div>
@@ -197,6 +205,22 @@
           <select class="select-input" id="settingDefaultHkl"></select>
         </div>
 
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong data-i18n="settingSmartMemory">الذاكرة الذكية المتعلّمة (Smart Memory)</strong>
+            <span id="settingSmartMemoryDesc">تتأقلم تلقائياً مع أسلوبك عند إلغاء التصحيح أو نقر Shift</span>
+          </div>
+          <button class="btn btn-ghost" id="clearSmartMemoryBtn" type="button" data-i18n="clearMemoryBtn">مسح الذاكرة</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong data-i18n="settingUpdates">التحديثات التلقائية</strong>
+            <span id="settingUpdatesDesc" data-i18n="settingUpdatesDesc">يفحص إصدارات GitHub تلقائياً عند الاتصال بالإنترنت</span>
+          </div>
+          <button class="btn btn-ghost" id="checkUpdateManualBtn" type="button" data-i18n="checkUpdateBtn">فحص التحديثات</button>
+        </div>
+
         <div class="info-note">
           <strong data-i18n="adminNoteTitle">ملاحظة حول تطبيقات المدير (Administrator):</strong>
           <p data-i18n="adminNoteDesc">إذا كان هناك تطبيق يعمل بصلاحيات المسؤول (مثل Visual Studio كمسؤول)، فستحتاج لتشغيل KeySwitch أيضاً كمسؤول ليسمح ويندوز بتبديل لغة الكيبورد داخله.</p>
@@ -207,6 +231,41 @@
       </div>
     </div>
   </div>
+
+  <!-- VS Code-Style Self-Updater Floating Card -->
+  <aside class="vscode-update-card" id="vscodeUpdateCard" hidden>
+    <div class="update-card-header">
+      <div class="update-card-title-wrap">
+        <span class="update-spark-icon">🚀</span>
+        <div>
+          <h3 id="updateCardTitle">يتوفر تحديث جديد لـ KeySwitch</h3>
+          <span class="update-ver-sub" id="updateCardVerSub"></span>
+        </div>
+      </div>
+      <button class="update-close-x" id="dismissUpdateCardBtn" title="تأجيل">&times;</button>
+    </div>
+
+    <div class="update-whats-new-label" data-i18n="whatsNewLabel">ما الجديد في هذا الإصدار:</div>
+    <div class="update-notes-box" id="updateNotesBox"></div>
+
+    <div class="update-progress-wrap" id="updateProgressWrap" hidden>
+      <div class="update-progress-meta">
+        <span id="updateProgressStatus">جاري تحميل التحديث...</span>
+        <span id="updateProgressPct">0%</span>
+      </div>
+      <div class="update-progress-bar">
+        <div class="update-progress-fill" id="updateProgressFill"></div>
+      </div>
+    </div>
+
+    <div class="update-actions-row" id="updateActionsRow">
+      <button class="btn btn-update-now" id="installUpdateNowBtn" type="button">
+        <span>⬆️</span>
+        <span data-i18n="updateAndRestartBtn">التحديث وإعادة التشغيل الآن</span>
+      </button>
+      <button class="btn btn-ghost" id="updateLaterBtn" type="button" data-i18n="updateLaterBtn">لاحقاً</button>
+    </div>
+  </aside>
 
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>

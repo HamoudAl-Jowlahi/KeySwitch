@@ -39,10 +39,33 @@ const I18N = {
     smartAlertOn: "مفعّل الآن على كل البرامج",
     smartAlertOff: "غير مفعّل",
     smartAlertDesc:
-      "يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ، فيومض الشاشة سريعاً ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ لتحويل النص وقلب اللغة فوراً، أو المسافة Space للإبقاء عليه.",
+      "يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ للتحويل، أو Space للإلغاء، أو انقر Shift ⇧ لحفظ الكلمة في الذاكرة الذكية نهائياً.",
     smartAlertEnabledToast:
       "🔔 تم تفعيل وضع التنبيه الذكي على جميع برامج النظام!",
     smartAlertDisabledToast: "تم إيقاف وضع التنبيه الذكي",
+    smartMemoryActivePill: "🧠 الذاكرة الذكية نشطة",
+    smartMemoryCountPill: (n) => `🧠 الذاكرة الذكية: ${n} محفوظة`,
+    settingSmartMemory: "الذاكرة الذكية المتعلّمة (Smart Memory)",
+    settingSmartMemoryStatus: (n) =>
+      n > 0
+        ? `تعلّمت ${n} كلمة مخصّصة من أسلوب كتابتك ونقرات Shift`
+        : "تتأقلم تلقائياً مع أسلوبك عند إلغاء التصحيح أو نقر Shift",
+    clearMemoryBtn: "مسح الذاكرة",
+    memoryClearedToast: "تم مسح الكلمات المحفوظة في الذاكرة الذكية",
+    settingUpdates: "التحديثات التلقائية",
+    settingUpdatesDesc: "يفحص إصدارات GitHub تلقائياً فور الاتصال بالإنترنت",
+    checkUpdateBtn: "فحص التحديثات",
+    checkingUpdates: "جاري التحقق من وجود تحديثات...",
+    upToDateToast: (v) => `أنت على أحدث إصدار بالفعل (v${v}) ✓`,
+    justUpdatedToast: (v) => `🎉 تم تحديث KeySwitch بنجاح إلى الإصدار v${v}!`,
+    topUpdateLabel: (v) => `تحديث متوفر v${v}`,
+    updateCardHeading: (v) => `تحديث جديد متوفر — v${v}`,
+    updateVerCompare: (cur, next) => `الإصدار الحالي v${cur} ← الجديد v${next}`,
+    whatsNewLabel: "ما الجديد في هذا الإصدار:",
+    updateAndRestartBtn: "التحديث وإعادة التشغيل الآن",
+    updateLaterBtn: "لاحقاً",
+    downloadingUpdate: "جاري تحميل التحديث من GitHub...",
+    installingUpdate: "اكتمل التحميل! جاري التثبيت وإعادة التشغيل...",
     globalAiBtn: "✨ ذكاء اصطناعي شامل (أوفلاين)",
     globalAiEnabledToast: "تم تفعيل الذكاء الاصطناعي الشامل لكل البرامج (يعمل 100% أوفلاين)",
     globalAiDisabledToast: "تم إيقاف الذكاء الاصطناعي الشامل والاعتماد على قواعد التطبيقات",
@@ -93,10 +116,33 @@ const I18N = {
     smartAlertOn: "Active Across All Apps",
     smartAlertOff: "Off",
     smartAlertDesc:
-      "Detects wrong-keyboard typing in real time, flashes the screen, and shows a frosted-glass prompt: press Enter ↵ to convert & switch layout, or Space to keep as is.",
+      "Detects wrong-keyboard typing in real time and shows a frosted-glass prompt: press Enter ↵ to convert, Space to dismiss, or tap Shift ⇧ to save the word to Smart Memory forever.",
     smartAlertEnabledToast:
       "🔔 Smart Alert Mode enabled globally across all apps!",
     smartAlertDisabledToast: "Smart Alert Mode disabled",
+    smartMemoryActivePill: "🧠 Smart Memory Active",
+    smartMemoryCountPill: (n) => `🧠 Smart Memory: ${n} learned`,
+    settingSmartMemory: "Adaptive Smart Memory",
+    settingSmartMemoryStatus: (n) =>
+      n > 0
+        ? `Learned ${n} custom words from your style & Shift pins`
+        : "Adapts automatically when you dismiss alerts or tap Shift",
+    clearMemoryBtn: "Clear Memory",
+    memoryClearedToast: "Cleared learned words from Smart Memory",
+    settingUpdates: "Automatic Updates",
+    settingUpdatesDesc: "Automatically checks GitHub Releases when internet is available",
+    checkUpdateBtn: "Check for Updates",
+    checkingUpdates: "Checking GitHub for updates...",
+    upToDateToast: (v) => `You are already on the latest version (v${v}) ✓`,
+    justUpdatedToast: (v) => `🎉 Successfully updated KeySwitch to v${v}!`,
+    topUpdateLabel: (v) => `Update v${v}`,
+    updateCardHeading: (v) => `New Update Available — v${v}`,
+    updateVerCompare: (cur, next) => `Current v${cur} → Latest v${next}`,
+    whatsNewLabel: "What's New in This Release:",
+    updateAndRestartBtn: "Update & Restart Now",
+    updateLaterBtn: "Later",
+    downloadingUpdate: "Downloading update from GitHub...",
+    installingUpdate: "Download complete! Installing & restarting...",
     globalAiBtn: "✨ Global AI (100% Offline)",
     globalAiEnabledToast: "Enabled Global Offline AI across all apps",
     globalAiDisabledToast: "Switched back to per-app rules",
@@ -126,6 +172,10 @@ let state = {
   filter: "all",
   search: "",
   activeWindow: null,
+  smartMemoryCount: 0,
+  appVersion: "1.1.0",
+  availableUpdate: null,
+  isUpdating: false,
 };
 
 function t(key) {
@@ -163,6 +213,9 @@ function applyLanguage() {
   updateMasterToggleUI();
   renderActiveWindow();
   renderApps();
+  if (state.availableUpdate) {
+    renderUpdateUI(false);
+  }
 }
 
 function updateMasterToggleUI() {
@@ -190,6 +243,21 @@ function updateMasterToggleUI() {
     Boolean(state.settings.default_hkl) &&
     state.settings.default_hkl.toUpperCase() === "AI";
   globalAiBtn.classList.toggle("active", isGlobalAi);
+
+  renderSmartMemoryUI();
+}
+
+function renderSmartMemoryUI() {
+  const pill = document.getElementById("smartMemoryPill");
+  const count = state.smartMemoryCount || 0;
+  if (pill) {
+    pill.textContent =
+      count > 0 ? t("smartMemoryCountPill")(count) : t("smartMemoryActivePill");
+  }
+  const descEl = document.getElementById("settingSmartMemoryDesc");
+  if (descEl && typeof t("settingSmartMemoryStatus") === "function") {
+    descEl.textContent = t("settingSmartMemoryStatus")(count);
+  }
 }
 
 function renderActiveWindow() {
@@ -448,6 +516,7 @@ function openSettingsModal() {
   });
 
   select.value = state.settings.default_hkl || "";
+  renderSmartMemoryUI();
   document.getElementById("settingsModal").hidden = false;
 }
 
@@ -464,15 +533,27 @@ async function saveSettings(newSettings, silent = false) {
 async function bootstrap() {
   try {
     const payload = await invoke("get_initial_state");
+    state.appVersion = payload.app_version || "1.1.0";
     state.settings = payload.settings;
     state.layouts = payload.layouts;
     state.apps = payload.apps;
     state.activeWindow = payload.active_window;
     state.isAdmin = Boolean(payload.is_admin);
+    state.smartMemoryCount = payload.smart_memory_count || 0;
+    state.availableUpdate = payload.available_update || null;
+
+    document.getElementById("versionBadge").textContent = `v${state.appVersion}`;
     document.getElementById("adminBadge").hidden = !state.isAdmin;
 
     renderStats();
     applyLanguage();
+
+    if (payload.just_updated_to) {
+      showToast(t("justUpdatedToast")(payload.just_updated_to));
+    }
+    if (state.availableUpdate) {
+      renderUpdateUI(true);
+    }
   } catch (err) {
     document.getElementById("appsList").innerHTML = `<div class="empty-state">Error: ${err}</div>`;
   }
@@ -488,6 +569,70 @@ async function bootstrap() {
     state.settings = event.payload;
     updateMasterToggleUI();
   });
+
+  // Listen to Smart Memory learning updates
+  await listen("smart-memory-updated", (event) => {
+    state.smartMemoryCount = Number(event.payload) || 0;
+    renderSmartMemoryUI();
+  });
+
+  // Listen to automatic GitHub Release update notifications
+  await listen("update-available", (event) => {
+    state.availableUpdate = event.payload;
+    renderUpdateUI(true);
+  });
+
+  // Listen to live self-update download progress
+  await listen("update-download-progress", (event) => {
+    const p = event.payload;
+    const progWrap = document.getElementById("updateProgressWrap");
+    const actionsRow = document.getElementById("updateActionsRow");
+    const fillEl = document.getElementById("updateProgressFill");
+    const pctEl = document.getElementById("updateProgressPct");
+    const statusEl = document.getElementById("updateProgressStatus");
+
+    progWrap.hidden = false;
+    actionsRow.hidden = true;
+    fillEl.style.width = `${p.percent}%`;
+    pctEl.textContent = `${p.percent}%`;
+    statusEl.textContent =
+      p.status === "installing" ? t("installingUpdate") : t("downloadingUpdate");
+  });
+}
+
+function formatCleanReleaseNotes(md) {
+  return (md || "")
+    .replace(/^#{1,4}\s*/gm, "✦ ")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .trim();
+}
+
+function renderUpdateUI(openCard = true) {
+  const info = state.availableUpdate;
+  const topBtn = document.getElementById("topUpdateBtn");
+  const card = document.getElementById("vscodeUpdateCard");
+  if (!info) {
+    topBtn.hidden = true;
+    card.hidden = true;
+    return;
+  }
+
+  topBtn.hidden = false;
+  document.getElementById("topUpdateText").textContent = t("topUpdateLabel")(
+    info.latest_version
+  );
+  document.getElementById("updateCardTitle").textContent = t(
+    "updateCardHeading"
+  )(info.latest_version);
+  document.getElementById("updateCardVerSub").textContent = t(
+    "updateVerCompare"
+  )(info.current_version, info.latest_version);
+  document.getElementById("updateNotesBox").textContent =
+    formatCleanReleaseNotes(info.release_notes);
+
+  if (openCard) {
+    card.hidden = false;
+  }
 }
 
 // Event Listeners
@@ -570,6 +715,68 @@ document.querySelectorAll(".filter-pills .pill").forEach((btn) => {
 document.getElementById("refreshBtn").addEventListener("click", refreshApps);
 document.getElementById("addCustomBtn").addEventListener("click", addCustomApp);
 document.getElementById("settingsBtn").addEventListener("click", openSettingsModal);
+
+document.getElementById("topUpdateBtn").addEventListener("click", () => {
+  renderUpdateUI(true);
+});
+
+document.getElementById("dismissUpdateCardBtn").addEventListener("click", () => {
+  if (!state.isUpdating) {
+    document.getElementById("vscodeUpdateCard").hidden = true;
+  }
+});
+
+document.getElementById("updateLaterBtn").addEventListener("click", () => {
+  if (!state.isUpdating) {
+    document.getElementById("vscodeUpdateCard").hidden = true;
+  }
+});
+
+document
+  .getElementById("installUpdateNowBtn")
+  .addEventListener("click", async () => {
+    if (state.isUpdating) return;
+    state.isUpdating = true;
+    document.getElementById("updateProgressWrap").hidden = false;
+    document.getElementById("updateActionsRow").hidden = true;
+    try {
+      await invoke("install_update");
+    } catch (err) {
+      state.isUpdating = false;
+      document.getElementById("updateProgressWrap").hidden = true;
+      document.getElementById("updateActionsRow").hidden = false;
+      showToast(`Error: ${err}`);
+    }
+  });
+
+document
+  .getElementById("checkUpdateManualBtn")
+  .addEventListener("click", async () => {
+    showToast(t("checkingUpdates"));
+    try {
+      const info = await invoke("check_for_updates");
+      if (info) {
+        state.availableUpdate = info;
+        document.getElementById("settingsModal").hidden = true;
+        renderUpdateUI(true);
+      } else {
+        showToast(t("upToDateToast")(state.appVersion));
+      }
+    } catch (err) {
+      showToast(`${err}`);
+    }
+  });
+document
+  .getElementById("clearSmartMemoryBtn")
+  .addEventListener("click", async () => {
+    try {
+      state.smartMemoryCount = await invoke("clear_smart_memory");
+      renderSmartMemoryUI();
+      showToast(t("memoryClearedToast"));
+    } catch (err) {
+      showToast(`Error: ${err}`);
+    }
+  });
 document.getElementById("closeSettingsBtn").addEventListener("click", () => {
   document.getElementById("settingsModal").hidden = true;
 });

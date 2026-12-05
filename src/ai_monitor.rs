@@ -1,6 +1,7 @@
 use crate::ai_engine::{self, ActiveScript, CorrectionDecision, MappedKey};
-use crate::config::SharedState;
-use crate::models::{ActiveWindowEvent, SmartAlertPayload};
+use crate::config::{self, SharedState};
+use crate::models::{ActiveWindowEvent, SmartAlertPayload, SmartMemorySavedPayload};
+use crate::smart_memory::{self, MemoryProtection};
 use crate::win32;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -10,9 +11,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
-    VK_ESCAPE, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RWIN,
-    VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    GetAsyncKeyState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
+    VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT,
+    VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
@@ -25,16 +26,21 @@ pub const AI_RULE_VALUE: &str = "AI";
 
 static HAS_ANY_AI_ENABLED: AtomicBool = AtomicBool::new(false);
 
-/// Atomic state shared with the low-level keyboard hook so `Enter`, `Space`, and `Esc`
+/// Atomic state shared with the low-level keyboard hook so `Enter`, `Space`, `Esc`, and standalone `Shift`
 /// can be intercepted in 0ms when the frosted-glass Smart Alert HUD is visible.
 static SMART_ALERT_VISIBLE: AtomicBool = AtomicBool::new(false);
 static SMART_ALERT_HAS_TRAILING_SPACE: AtomicBool = AtomicBool::new(false);
 static SMART_ALERT_SHOWN_EPOCH_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_TYPED_CHAR_EPOCH_MS: AtomicU64 = AtomicU64::new(0);
+static OVERLAY_HIDE_GEN: AtomicU64 = AtomicU64::new(0);
 
 static SWALLOW_NEXT_RETURN_KEYUP: AtomicBool = AtomicBool::new(false);
 static SWALLOW_NEXT_SPACE_KEYUP: AtomicBool = AtomicBool::new(false);
 static SWALLOW_NEXT_ESCAPE_KEYUP: AtomicBool = AtomicBool::new(false);
+
+static SHIFT_IS_HELD: AtomicBool = AtomicBool::new(false);
+static SHIFT_TAP_ARMED: AtomicBool = AtomicBool::new(false);
+static SHIFT_DOWN_EPOCH_MS: AtomicU64 = AtomicU64::new(0);
 
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -45,7 +51,7 @@ fn now_epoch_ms() -> u64 {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AiMode {
-    /// Global Smart Alert Mode: flashes screen & displays glass prompt (`Enter` = convert, `Space` = dismiss)
+    /// Global Smart Alert Mode: flashes screen & displays glass prompt (`Enter` = convert, `Space` = dismiss, `Shift` = save to Smart Memory)
     SmartAlert,
     /// Per-app or global silent AI mode: auto-replaces mistyped text immediately
     AutoReplace,
@@ -57,6 +63,7 @@ enum KeyMsg {
     ManualLayoutSwitch,
     ConfirmSmartAlert,
     DismissSmartAlert,
+    SaveToSmartMemory,
     KeyPress {
         vk: u32,
         shift_effective: bool,
@@ -96,20 +103,16 @@ pub fn sync_ai_enabled_flag(state: &SharedState) {
         if !cfg.settings.enabled {
             return false;
         }
-        if cfg.settings.smart_alert_mode {
-            return true;
-        }
-        if cfg
-            .settings
-            .default_hkl
-            .as_deref()
-            .map_or(false, |d| d.eq_ignore_ascii_case(AI_RULE_VALUE))
-        {
-            return true;
-        }
-        cfg.rules
-            .values()
-            .any(|r| r.target_hkl.eq_ignore_ascii_case(AI_RULE_VALUE))
+        cfg.settings.smart_alert_mode
+            || cfg
+                .settings
+                .default_hkl
+                .as_deref()
+                .map_or(false, |d| d.eq_ignore_ascii_case(AI_RULE_VALUE))
+            || cfg
+                .rules
+                .values()
+                .any(|r| r.target_hkl.eq_ignore_ascii_case(AI_RULE_VALUE))
     });
 
     HAS_ANY_AI_ENABLED.store(any_ai, Ordering::Relaxed);
@@ -128,8 +131,9 @@ unsafe extern "system" fn low_level_kbd_proc(
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
             let vk = kb.vkCode;
             let vk_u16 = vk as u16;
+            let is_shift_vk = matches!(vk, 0x10 | 0xA0 | 0xA1);
 
-            // Always swallow matching KEYUP if we swallowed its KEYDOWN
+            // Handle KEYUP events (swallowing matched Enter/Space/Esc + detecting standalone Shift tap for Smart Memory!)
             if msg_type == WM_KEYUP || msg_type == WM_SYSKEYUP {
                 if vk_u16 == VK_RETURN.0 && SWALLOW_NEXT_RETURN_KEYUP.swap(false, Ordering::SeqCst)
                 {
@@ -142,6 +146,31 @@ unsafe extern "system" fn low_level_kbd_proc(
                 {
                     return LRESULT(1);
                 }
+
+                if is_shift_vk {
+                    SHIFT_IS_HELD.store(false, Ordering::SeqCst);
+                    let was_armed = SHIFT_TAP_ARMED.swap(false, Ordering::SeqCst);
+                    if was_armed {
+                        let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0;
+                        let alt = GetAsyncKeyState(VK_MENU.0 as i32) < 0;
+                        let win = GetAsyncKeyState(VK_LWIN.0 as i32) < 0
+                            || GetAsyncKeyState(VK_RWIN.0 as i32) < 0;
+                        let dur = now_epoch_ms()
+                            .saturating_sub(SHIFT_DOWN_EPOCH_MS.load(Ordering::SeqCst));
+
+                        if !ctrl
+                            && !alt
+                            && !win
+                            && dur <= 1200
+                            && SMART_ALERT_VISIBLE.swap(false, Ordering::SeqCst)
+                        {
+                            SMART_ALERT_HAS_TRAILING_SPACE.store(false, Ordering::SeqCst);
+                            if let Some(tx) = KEY_TX.get() {
+                                let _ = tx.send(KeyMsg::SaveToSmartMemory);
+                            }
+                        }
+                    }
+                }
             }
 
             if (msg_type == WM_KEYDOWN || msg_type == WM_SYSKEYDOWN)
@@ -153,13 +182,30 @@ unsafe extern "system" fn low_level_kbd_proc(
                     || GetAsyncKeyState(VK_RWIN.0 as i32) < 0;
                 let shift_down = GetAsyncKeyState(VK_SHIFT.0 as i32) < 0;
 
+                // Any non-Shift key pressed while Shift is down cancels standalone Shift-tap detection
+                if !is_shift_vk {
+                    SHIFT_TAP_ARMED.store(false, Ordering::SeqCst);
+                }
+
                 // Behavioral tracking: detect manual Alt+Shift or Win+Space keyboard layout switch by the user
-                let is_alt_shift = (matches!(vk, 0x10 | 0xA0 | 0xA1) && alt)
-                    || (matches!(vk, 0x12 | 0xA4 | 0xA5) && shift_down);
+                let is_alt_shift =
+                    (is_shift_vk && alt) || (matches!(vk, 0x12 | 0xA4 | 0xA5) && shift_down);
                 let is_win_space = vk_u16 == VK_SPACE.0 && win;
                 if is_alt_shift || is_win_space {
+                    SHIFT_TAP_ARMED.store(false, Ordering::SeqCst);
                     if let Some(tx) = KEY_TX.get() {
                         let _ = tx.send(KeyMsg::ManualLayoutSwitch);
+                    }
+                    return CallNextHookEx(HHOOK::default(), n_code, w_param, l_param);
+                }
+
+                // Arm standalone Shift-tap candidate when Shift is pressed while Smart Alert HUD is visible
+                if is_shift_vk && !ctrl && !alt && !win {
+                    if !SHIFT_IS_HELD.swap(true, Ordering::SeqCst)
+                        && SMART_ALERT_VISIBLE.load(Ordering::SeqCst)
+                    {
+                        SHIFT_TAP_ARMED.store(true, Ordering::SeqCst);
+                        SHIFT_DOWN_EPOCH_MS.store(now_epoch_ms(), Ordering::SeqCst);
                     }
                     return CallNextHookEx(HHOOK::default(), n_code, w_param, l_param);
                 }
@@ -221,13 +267,9 @@ unsafe extern "system" fn low_level_kbd_proc(
                         LAST_TYPED_CHAR_EPOCH_MS.store(now_epoch_ms(), Ordering::SeqCst);
                     }
 
-                    let caps_on = (GetKeyState(VK_CAPITAL.0 as i32) & 1) != 0;
-                    let is_alpha = (0x41..=0x5A).contains(&vk);
-                    let shift_effective = if is_alpha {
-                        shift_down ^ caps_on
-                    } else {
-                        shift_down
-                    };
+                    // Caps Lock is intentionally NEVER factored into `shift_effective` so Arabic & English
+                    // Smart Alert works identically regardless of OS Caps Lock state!
+                    let shift_effective = shift_down;
 
                     if let Some(tx) = KEY_TX.get() {
                         let _ = tx.send(KeyMsg::KeyPress {
@@ -282,6 +324,59 @@ fn get_foreground_ai_mode(state: &SharedState) -> Option<(HWND, AiMode)> {
     }
 }
 
+fn strokes_to_script_word(strokes: &[MappedKey], script: ActiveScript) -> String {
+    match script {
+        ActiveScript::Arabic => strokes.iter().map(|k| k.ar).collect(),
+        ActiveScript::English => strokes.iter().map(|k| k.en).collect(),
+    }
+}
+
+/// Queries Smart Memory for `strokes` in `script`.
+/// Returns `(skip_completely, extra_streak_boost)`.
+fn check_strokes_smart_memory(
+    state: &SharedState,
+    script: ActiveScript,
+    strokes: &[MappedKey],
+    is_realtime_midword: bool,
+) -> (bool, usize) {
+    let typed = strokes_to_script_word(strokes, script);
+    let Ok(cfg) = state.config.lock() else {
+        return (false, 0);
+    };
+    if is_realtime_midword && smart_memory::is_prefix_protected(&cfg, script, &typed) {
+        return (true, 0);
+    }
+    match smart_memory::check_protection(&cfg, script, &typed) {
+        MemoryProtection::Locked => (true, 0),
+        MemoryProtection::SoftBoost(_) => (false, 2),
+        MemoryProtection::None => (false, 0),
+    }
+}
+
+/// Extracts candidate word(s) from an active Smart Alert to record in Smart Memory.
+fn extract_alert_memory_words(
+    alert: &PendingSmartAlert,
+    current_strokes: &[MappedKey],
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let active_word_strokes = if !current_strokes.is_empty() {
+        Some(current_strokes)
+    } else {
+        alert.completed_words.last().map(|v| v.as_slice())
+    };
+    if let Some(st) = active_word_strokes {
+        let w = strokes_to_script_word(st, alert.current_script);
+        if w.chars().count() >= 2 {
+            out.push(w);
+        }
+    }
+    let (typed_preview, _, _, _) = build_alert_state_strings(alert, current_strokes);
+    if typed_preview.contains(' ') && !out.contains(&typed_preview) {
+        out.push(typed_preview);
+    }
+    out
+}
+
 /// Builds `(typed_preview, converted_preview, total_backspaces, full_replacement)` for an active Smart Alert.
 fn build_alert_state_strings(
     alert: &PendingSmartAlert,
@@ -294,29 +389,13 @@ fn build_alert_state_strings(
         if word.is_empty() {
             continue;
         }
-        let t_w: String = match alert.current_script {
-            ActiveScript::Arabic => word.iter().map(|k| k.ar).collect(),
-            ActiveScript::English => word.iter().map(|k| k.en).collect(),
-        };
-        let c_w: String = match alert.target_script {
-            ActiveScript::Arabic => word.iter().map(|k| k.ar).collect(),
-            ActiveScript::English => word.iter().map(|k| k.en).collect(),
-        };
-        typed_words.push(t_w);
-        converted_words.push(c_w);
+        typed_words.push(strokes_to_script_word(word, alert.current_script));
+        converted_words.push(strokes_to_script_word(word, alert.target_script));
     }
 
     if !current_strokes.is_empty() {
-        let t_w: String = match alert.current_script {
-            ActiveScript::Arabic => current_strokes.iter().map(|k| k.ar).collect(),
-            ActiveScript::English => current_strokes.iter().map(|k| k.en).collect(),
-        };
-        let c_w: String = match alert.target_script {
-            ActiveScript::Arabic => current_strokes.iter().map(|k| k.ar).collect(),
-            ActiveScript::English => current_strokes.iter().map(|k| k.en).collect(),
-        };
-        typed_words.push(t_w);
-        converted_words.push(c_w);
+        typed_words.push(strokes_to_script_word(current_strokes, alert.current_script));
+        converted_words.push(strokes_to_script_word(current_strokes, alert.target_script));
     }
 
     let typed_preview = typed_words.join(" ");
@@ -369,9 +448,13 @@ fn emit_and_show_smart_alert(
     play_flash: bool,
     app_handle: &AppHandle,
 ) {
-    let (typed_preview, converted_preview, _, _) =
+    let (typed_preview, mut converted_preview, _, _) =
         build_alert_state_strings(alert, current_strokes);
+    if alert.target_script == ActiveScript::English && win32::is_caps_lock_on() {
+        converted_preview = converted_preview.to_ascii_uppercase();
+    }
     if typed_preview.is_empty() {
+        OVERLAY_HIDE_GEN.fetch_add(1, Ordering::SeqCst);
         SMART_ALERT_VISIBLE.store(false, Ordering::SeqCst);
         SMART_ALERT_HAS_TRAILING_SPACE.store(false, Ordering::SeqCst);
         let _ = app_handle.emit("smart-alert-hide", ());
@@ -379,6 +462,7 @@ fn emit_and_show_smart_alert(
         return;
     }
 
+    OVERLAY_HIDE_GEN.fetch_add(1, Ordering::SeqCst);
     let has_trailing = current_strokes.is_empty() && alert.trailing_space;
     SMART_ALERT_HAS_TRAILING_SPACE.store(has_trailing, Ordering::SeqCst);
 
@@ -413,9 +497,38 @@ fn hide_smart_alert(active_alert: &mut Option<PendingSmartAlert>, app_handle: &A
     SMART_ALERT_VISIBLE.store(false, Ordering::SeqCst);
     SMART_ALERT_HAS_TRAILING_SPACE.store(false, Ordering::SeqCst);
     if active_alert.take().is_some() {
+        OVERLAY_HIDE_GEN.fetch_add(1, Ordering::SeqCst);
         let _ = app_handle.emit("smart-alert-hide", ());
         win32::hide_alert_overlay();
     }
+}
+
+/// Shows a sleek 1.15s non-interactive confirmation pill on the frosted-glass HUD when a word is saved
+/// to Smart Memory (either manually via `Shift` or automatically after repeated cancellations).
+fn emit_memory_saved_feedback(
+    fg_hwnd: isize,
+    word: String,
+    auto_learned: bool,
+    learned_total: usize,
+    app_handle: &AppHandle,
+) {
+    let _ = app_handle.emit("smart-memory-updated", learned_total);
+
+    let my_gen = OVERLAY_HIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    win32::show_alert_overlay_no_activate(HWND(fg_hwnd as *mut _));
+    let payload = SmartMemorySavedPayload { word, auto_learned };
+    let _ = app_handle.emit("smart-memory-saved", &payload);
+
+    let handle_clone = app_handle.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(1200));
+        if OVERLAY_HIDE_GEN.load(Ordering::SeqCst) == my_gen
+            && !SMART_ALERT_VISIBLE.load(Ordering::SeqCst)
+        {
+            let _ = handle_clone.emit("smart-alert-hide", ());
+            win32::hide_alert_overlay();
+        }
+    });
 }
 
 /// Applies the correction AND retroactively includes any contiguous preceding words in `sentence_history`
@@ -470,6 +583,9 @@ fn apply_sentence_correction(
     if append_space {
         full_replacement.push(' ');
     }
+    if decision.target_script == ActiveScript::English && win32::is_caps_lock_on() {
+        full_replacement = full_replacement.to_ascii_uppercase();
+    }
 
     let total_backspaces =
         extra_backspaces + decision.typed_char_count + if append_space { 1 } else { 0 };
@@ -510,8 +626,11 @@ fn execute_confirmed_smart_alert(
     app_handle: &AppHandle,
     state: &SharedState,
 ) -> Option<(isize, ActiveScript)> {
-    let (_, _, total_backspaces, full_replacement) =
+    let (_, _, total_backspaces, mut full_replacement) =
         build_alert_state_strings(&alert, current_strokes);
+    if alert.target_script == ActiveScript::English && win32::is_caps_lock_on() {
+        full_replacement = full_replacement.to_ascii_uppercase();
+    }
     if total_backspaces == 0 || full_replacement.is_empty() {
         return None;
     }
@@ -563,6 +682,49 @@ fn execute_confirmed_smart_alert(
     Some((fg_raw, alert.target_script))
 }
 
+fn commit_pending_word_memory(
+    pending_word_memory: &mut Option<(ActiveScript, bool)>,
+    strokes: &[MappedKey],
+    state: &SharedState,
+    app_handle: &AppHandle,
+) {
+    let Some((script, is_shift_lock)) = pending_word_memory.take() else {
+        return;
+    };
+    if strokes.len() < 2 {
+        return;
+    }
+    let full_word = strokes_to_script_word(strokes, script);
+    if let Ok(mut cfg) = state.config.lock() {
+        if is_shift_lock {
+            let _ = smart_memory::record_shift_pin(&mut cfg, script, &[full_word]);
+        } else {
+            let _ = smart_memory::record_dismissal(&mut cfg, script, &[full_word]);
+        }
+        let _ = config::save_config(&cfg);
+        let cnt = smart_memory::count_learned_words(&cfg);
+        let _ = app_handle.emit("smart-memory-updated", cnt);
+    }
+}
+
+fn record_auto_replace_undo_if_recent(
+    last_auto_replaced: &mut Option<(String, ActiveScript, Instant)>,
+    state: &SharedState,
+    app_handle: &AppHandle,
+) {
+    let Some((orig_word, orig_script, replaced_at)) = last_auto_replaced.take() else {
+        return;
+    };
+    if Instant::now().saturating_duration_since(replaced_at) <= Duration::from_secs(4) {
+        if let Ok(mut cfg) = state.config.lock() {
+            let _ = smart_memory::record_dismissal(&mut cfg, orig_script, &[orig_word]);
+            let _ = config::save_config(&cfg);
+            let cnt = smart_memory::count_learned_words(&cfg);
+            let _ = app_handle.emit("smart-memory-updated", cnt);
+        }
+    }
+}
+
 fn run_ai_worker(
     rx: mpsc::Receiver<KeyMsg>,
     app_handle: AppHandle,
@@ -573,6 +735,8 @@ fn run_ai_worker(
     let mut strokes: Vec<MappedKey> = Vec::with_capacity(48);
     let mut sentence_history: Vec<CompletedWord> = Vec::with_capacity(10);
     let mut active_alert: Option<PendingSmartAlert> = None;
+    let mut pending_word_memory: Option<(ActiveScript, bool)> = None;
+    let mut last_auto_replaced: Option<(String, ActiveScript, Instant)> = None;
     let mut confirmed_streak: usize = 0;
     let mut confirmed_script: Option<ActiveScript> = None;
     let mut word_tainted = false;
@@ -585,9 +749,8 @@ fn run_ai_worker(
 
     while let Some(msg_opt) = {
         if active_alert.is_some() {
-            // Auto-expire an untouched Smart Alert after 10 seconds so Enter is never left intercepted indefinitely
             let elapsed = Instant::now().saturating_duration_since(last_stroke_at);
-            let wait = Duration::from_secs(10).saturating_sub(elapsed);
+            let wait = Duration::from_secs(12).saturating_sub(elapsed);
             if wait.is_zero() {
                 Some(None)
             } else {
@@ -613,9 +776,8 @@ fn run_ai_worker(
         }
     } {
         let Some(msg) = msg_opt else {
-            // Timeout fired: either auto-expiring an idle Smart Alert (10s) or evaluating mid-word pause (260ms/420ms)
             if active_alert.is_some() {
-                if Instant::now().saturating_duration_since(last_stroke_at) >= Duration::from_secs(10)
+                if Instant::now().saturating_duration_since(last_stroke_at) >= Duration::from_secs(12)
                 {
                     hide_smart_alert(&mut active_alert, &app_handle);
                     strokes.clear();
@@ -631,56 +793,64 @@ fn run_ai_worker(
                 if let Some((fg_hwnd, mode)) = get_foreground_ai_mode(&state) {
                     if active_ai_hwnd == Some(win32::get_root_hwnd(fg_hwnd).0 as isize) {
                         if let Some(script) = word_script {
-                            let eff_streak = if confirmed_script == Some(script) {
-                                confirmed_streak
-                            } else {
-                                0
-                            };
-                            if let Some(decision) = ai_engine::evaluate_idle_pause_with_context(
-                                &strokes, script, eff_streak,
-                            ) {
-                                match mode {
-                                    AiMode::SmartAlert => {
-                                        let completed_words = collect_retro_strokes(
-                                            script,
-                                            decision.target_script,
-                                            &mut sentence_history,
-                                        );
-                                        let alert = PendingSmartAlert {
-                                            fg_hwnd: fg_hwnd.0 as isize,
-                                            current_script: script,
-                                            target_script: decision.target_script,
-                                            completed_words,
-                                            trailing_space: false,
-                                        };
-                                        emit_and_show_smart_alert(
-                                            &alert,
-                                            &strokes,
-                                            true,
-                                            &app_handle,
-                                        );
-                                        active_alert = Some(alert);
-                                    }
-                                    AiMode::AutoReplace => {
-                                        if let Some(new_script) = apply_sentence_correction(
-                                            fg_hwnd,
-                                            &decision,
-                                            script,
-                                            &mut sentence_history,
-                                            false,
-                                            &app_handle,
-                                            &state,
-                                        ) {
-                                            recent_forced_script = Some((
-                                                win32::get_root_hwnd(fg_hwnd).0 as isize,
-                                                new_script,
-                                                Instant::now(),
-                                            ));
-                                            confirmed_script = Some(new_script);
-                                            confirmed_streak = 1;
-                                            strokes.clear();
-                                            word_script = Some(new_script);
-                                            word_tainted = true;
+                            let (skip_mem, mem_boost) =
+                                check_strokes_smart_memory(&state, script, &strokes, false);
+                            if !skip_mem {
+                                let base_streak = if confirmed_script == Some(script) {
+                                    confirmed_streak
+                                } else {
+                                    0
+                                };
+                                let eff_streak = base_streak.saturating_add(mem_boost);
+                                if let Some(decision) = ai_engine::evaluate_idle_pause_with_context(
+                                    &strokes, script, eff_streak,
+                                ) {
+                                    match mode {
+                                        AiMode::SmartAlert => {
+                                            let completed_words = collect_retro_strokes(
+                                                script,
+                                                decision.target_script,
+                                                &mut sentence_history,
+                                            );
+                                            let alert = PendingSmartAlert {
+                                                fg_hwnd: fg_hwnd.0 as isize,
+                                                current_script: script,
+                                                target_script: decision.target_script,
+                                                completed_words,
+                                                trailing_space: false,
+                                            };
+                                            emit_and_show_smart_alert(
+                                                &alert,
+                                                &strokes,
+                                                true,
+                                                &app_handle,
+                                            );
+                                            active_alert = Some(alert);
+                                        }
+                                        AiMode::AutoReplace => {
+                                            let orig_typed = strokes_to_script_word(&strokes, script);
+                                            if let Some(new_script) = apply_sentence_correction(
+                                                fg_hwnd,
+                                                &decision,
+                                                script,
+                                                &mut sentence_history,
+                                                false,
+                                                &app_handle,
+                                                &state,
+                                            ) {
+                                                last_auto_replaced =
+                                                    Some((orig_typed, script, Instant::now()));
+                                                recent_forced_script = Some((
+                                                    win32::get_root_hwnd(fg_hwnd).0 as isize,
+                                                    new_script,
+                                                    Instant::now(),
+                                                ));
+                                                confirmed_script = Some(new_script);
+                                                confirmed_streak = 1;
+                                                strokes.clear();
+                                                word_script = Some(new_script);
+                                                word_tainted = true;
+                                            }
                                         }
                                     }
                                 }
@@ -694,6 +864,7 @@ fn run_ai_worker(
 
         match msg {
             KeyMsg::ResetBuffer => {
+                commit_pending_word_memory(&mut pending_word_memory, &strokes, &state, &app_handle);
                 hide_smart_alert(&mut active_alert, &app_handle);
                 strokes.clear();
                 sentence_history.clear();
@@ -706,6 +877,9 @@ fn run_ai_worker(
                 active_ai_hwnd = None;
             }
             KeyMsg::ManualLayoutSwitch => {
+                // If user manually switched layout right after an auto-replacement, learn from that undo!
+                record_auto_replace_undo_if_recent(&mut last_auto_replaced, &state, &app_handle);
+                commit_pending_word_memory(&mut pending_word_memory, &strokes, &state, &app_handle);
                 hide_smart_alert(&mut active_alert, &app_handle);
                 strokes.clear();
                 sentence_history.clear();
@@ -718,23 +892,35 @@ fn run_ai_worker(
                 word_script = None;
             }
             KeyMsg::ConfirmSmartAlert => {
+                OVERLAY_HIDE_GEN.fetch_add(1, Ordering::SeqCst);
                 SMART_ALERT_VISIBLE.store(false, Ordering::SeqCst);
                 SMART_ALERT_HAS_TRAILING_SPACE.store(false, Ordering::SeqCst);
                 let _ = app_handle.emit("smart-alert-hide", ());
                 win32::hide_alert_overlay();
 
                 if let Some(alert) = active_alert.take() {
+                    let cand_words = extract_alert_memory_words(&alert, &strokes);
+                    if let Ok(mut cfg) = state.config.lock() {
+                        if smart_memory::record_acceptance(
+                            &mut cfg,
+                            alert.current_script,
+                            &cand_words,
+                        ) {
+                            let _ = config::save_config(&cfg);
+                        }
+                    }
+
                     if let Some((fg_raw, new_script)) =
                         execute_confirmed_smart_alert(alert, &strokes, &app_handle, &state)
                     {
-                        let root_raw =
-                            win32::get_root_hwnd(HWND(fg_raw as *mut _)).0 as isize;
+                        let root_raw = win32::get_root_hwnd(HWND(fg_raw as *mut _)).0 as isize;
                         recent_forced_script = Some((root_raw, new_script, Instant::now()));
                         confirmed_script = Some(new_script);
                         confirmed_streak = 2;
                         word_script = Some(new_script);
                     }
                 }
+                pending_word_memory = None;
                 strokes.clear();
                 sentence_history.clear();
                 word_tainted = false;
@@ -743,14 +929,77 @@ fn run_ai_worker(
                 last_stroke_at = Instant::now();
             }
             KeyMsg::DismissSmartAlert => {
-                let cur_sc = active_alert.as_ref().map(|a| a.current_script);
-                hide_smart_alert(&mut active_alert, &app_handle);
-                if let Some(sc) = cur_sc {
+                SMART_ALERT_VISIBLE.store(false, Ordering::SeqCst);
+                SMART_ALERT_HAS_TRAILING_SPACE.store(false, Ordering::SeqCst);
+
+                if let Some(alert) = active_alert.take() {
+                    let sc = alert.current_script;
+                    let fg = alert.fg_hwnd;
+                    let cand_words = extract_alert_memory_words(&alert, &strokes);
+                    let mut newly_locked: Option<(String, usize)> = None;
+
+                    if let Ok(mut cfg) = state.config.lock() {
+                        if let Some(locked_w) =
+                            smart_memory::record_dismissal(&mut cfg, sc, &cand_words)
+                        {
+                            let cnt = smart_memory::count_learned_words(&cfg);
+                            newly_locked = Some((locked_w, cnt));
+                        }
+                        let _ = config::save_config(&cfg);
+                    }
+
                     confirmed_script = Some(sc);
                     confirmed_streak = 3;
+                    if !strokes.is_empty() {
+                        user_dismissed_word = true;
+                        pending_word_memory = Some((sc, false));
+                    }
+
+                    if let Some((locked_w, total_cnt)) = newly_locked {
+                        emit_memory_saved_feedback(fg, locked_w, true, total_cnt, &app_handle);
+                    } else {
+                        OVERLAY_HIDE_GEN.fetch_add(1, Ordering::SeqCst);
+                        let _ = app_handle.emit("smart-alert-hide", ());
+                        win32::hide_alert_overlay();
+                    }
                 }
-                if !strokes.is_empty() {
-                    user_dismissed_word = true;
+                sentence_history.clear();
+                last_stroke_at = Instant::now();
+            }
+            KeyMsg::SaveToSmartMemory => {
+                SMART_ALERT_VISIBLE.store(false, Ordering::SeqCst);
+                SMART_ALERT_HAS_TRAILING_SPACE.store(false, Ordering::SeqCst);
+
+                if let Some(alert) = active_alert.take() {
+                    let sc = alert.current_script;
+                    let fg = alert.fg_hwnd;
+                    let cand_words = extract_alert_memory_words(&alert, &strokes);
+                    let mut pinned_info: Option<(String, usize)> = None;
+
+                    if let Ok(mut cfg) = state.config.lock() {
+                        if let Some(saved_w) =
+                            smart_memory::record_shift_pin(&mut cfg, sc, &cand_words)
+                        {
+                            let cnt = smart_memory::count_learned_words(&cfg);
+                            pinned_info = Some((saved_w, cnt));
+                        }
+                        let _ = config::save_config(&cfg);
+                    }
+
+                    confirmed_script = Some(sc);
+                    confirmed_streak = 3;
+                    if !strokes.is_empty() {
+                        user_dismissed_word = true;
+                        pending_word_memory = Some((sc, true));
+                    }
+
+                    if let Some((saved_w, total_cnt)) = pinned_info {
+                        emit_memory_saved_feedback(fg, saved_w, false, total_cnt, &app_handle);
+                    } else {
+                        OVERLAY_HIDE_GEN.fetch_add(1, Ordering::SeqCst);
+                        let _ = app_handle.emit("smart-alert-hide", ());
+                        win32::hide_alert_overlay();
+                    }
                 }
                 sentence_history.clear();
                 last_stroke_at = Instant::now();
@@ -762,6 +1011,12 @@ fn run_ai_worker(
             } => {
                 let now = Instant::now();
                 if now.duration_since(last_stroke_at) > Duration::from_secs(25) {
+                    commit_pending_word_memory(
+                        &mut pending_word_memory,
+                        &strokes,
+                        &state,
+                        &app_handle,
+                    );
                     hide_smart_alert(&mut active_alert, &app_handle);
                     strokes.clear();
                     sentence_history.clear();
@@ -776,6 +1031,20 @@ fn run_ai_worker(
                 last_stroke_at = now;
 
                 if has_shortcut_mod || is_navigation_or_boundary_vk(vk) {
+                    // Ctrl+Z right after an auto-replacement counts as a behavioral undo for Smart Memory!
+                    if has_shortcut_mod && vk == 0x5A {
+                        record_auto_replace_undo_if_recent(
+                            &mut last_auto_replaced,
+                            &state,
+                            &app_handle,
+                        );
+                    }
+                    commit_pending_word_memory(
+                        &mut pending_word_memory,
+                        &strokes,
+                        &state,
+                        &app_handle,
+                    );
                     hide_smart_alert(&mut active_alert, &app_handle);
                     strokes.clear();
                     sentence_history.clear();
@@ -794,8 +1063,15 @@ fn run_ai_worker(
                     continue;
                 }
 
-                // Backspace handling (NEVER taint an empty buffer when user clears an input box with Backspace!)
+                // Backspace handling
                 if vk as u16 == VK_BACK.0 {
+                    // Immediate Backspace after an Auto-Replace teaches Smart Memory!
+                    record_auto_replace_undo_if_recent(
+                        &mut last_auto_replaced,
+                        &state,
+                        &app_handle,
+                    );
+
                     if let Some(ref mut alert) = active_alert {
                         if !strokes.is_empty() {
                             strokes.pop();
@@ -814,6 +1090,7 @@ fn run_ai_worker(
                             confirmed_streak = 0;
                             word_script = None;
                             user_dismissed_word = false;
+                            pending_word_memory = None;
                         } else if let Some(ref al) = active_alert {
                             emit_and_show_smart_alert(al, &strokes, false, &app_handle);
                         }
@@ -822,9 +1099,7 @@ fn run_ai_worker(
                     }
 
                     if strokes.pop().is_none() {
-                        // Buffer was empty (user backed over a space or cleared input box):
-                        // If there was a completed word in `sentence_history`, step back into it;
-                        // otherwise keep `word_tainted = false` so the very next word typed is tracked 100%!
+                        pending_word_memory = None;
                         if let Some(prev) = sentence_history.pop() {
                             strokes = prev.strokes;
                             word_script = Some(prev.script);
@@ -836,6 +1111,7 @@ fn run_ai_worker(
                             word_tainted = false;
                         }
                     } else if strokes.is_empty() {
+                        pending_word_memory = None;
                         confirmed_streak = 0;
                         word_script = None;
                         word_tainted = false;
@@ -847,13 +1123,29 @@ fn run_ai_worker(
 
                 // Space handling
                 if vk as u16 == VK_SPACE.0 {
-                    // If Smart Alert is already visible and Space reached here, the user was typing fast (<220ms) between words!
+                    // If user had pinned/dismissed mid-word and now finished the word, commit the complete word to Smart Memory!
+                    commit_pending_word_memory(
+                        &mut pending_word_memory,
+                        &strokes,
+                        &state,
+                        &app_handle,
+                    );
+
+                    // Fast Space (<220ms) between words while Smart Alert HUD is already visible
                     if let Some(ref mut alert) = active_alert {
                         if !strokes.is_empty() {
-                            if ai_engine::is_strongly_confirmed_in_script(
-                                &strokes,
+                            let (is_mem_locked, _) = check_strokes_smart_memory(
+                                &state,
                                 alert.current_script,
-                            ) {
+                                &strokes,
+                                false,
+                            );
+                            if is_mem_locked
+                                || ai_engine::is_strongly_confirmed_in_script(
+                                    &strokes,
+                                    alert.current_script,
+                                )
+                            {
                                 let sc = alert.current_script;
                                 hide_smart_alert(&mut active_alert, &app_handle);
                                 confirmed_script = Some(sc);
@@ -884,108 +1176,137 @@ fn run_ai_worker(
                             });
 
                             if let Some(script) = effective_script {
-                                let eff_streak = if confirmed_script == Some(script) {
-                                    confirmed_streak
+                                let (skip_mem, mem_boost) =
+                                    check_strokes_smart_memory(&state, script, &strokes, false);
+
+                                if skip_mem {
+                                    // Word is permanently learned in Smart Memory for `script`!
+                                    if confirmed_script == Some(script) {
+                                        confirmed_streak = confirmed_streak.saturating_add(1);
+                                    } else {
+                                        confirmed_script = Some(script);
+                                        confirmed_streak = 1;
+                                    }
+                                    sentence_history.clear();
                                 } else {
-                                    0
-                                };
-                                let mut triggered = false;
-                                if strokes.len() >= 2 {
-                                    if let Some(decision) = ai_engine::evaluate_word_with_context(
-                                        &strokes, script, eff_streak,
-                                    ) {
-                                        match mode {
-                                            AiMode::SmartAlert => {
-                                                let mut completed_words = collect_retro_strokes(
-                                                    script,
-                                                    decision.target_script,
-                                                    &mut sentence_history,
-                                                );
-                                                completed_words.push(strokes.clone());
-                                                strokes.clear();
-                                                let alert = PendingSmartAlert {
-                                                    fg_hwnd: fg_hwnd.0 as isize,
-                                                    current_script: script,
-                                                    target_script: decision.target_script,
-                                                    completed_words,
-                                                    trailing_space: true,
-                                                };
-                                                emit_and_show_smart_alert(
-                                                    &alert,
-                                                    &strokes,
-                                                    true,
-                                                    &app_handle,
-                                                );
-                                                active_alert = Some(alert);
-                                                triggered = true;
-                                            }
-                                            AiMode::AutoReplace => {
-                                                if let Some(new_script) = apply_sentence_correction(
-                                                    fg_hwnd,
-                                                    &decision,
-                                                    script,
-                                                    &mut sentence_history,
-                                                    true,
-                                                    &app_handle,
-                                                    &state,
-                                                ) {
-                                                    recent_forced_script = Some((
-                                                        fg_hwnd.0 as isize,
-                                                        new_script,
-                                                        Instant::now(),
-                                                    ));
-                                                    confirmed_script = Some(new_script);
-                                                    confirmed_streak = 1;
+                                    let base_streak = if confirmed_script == Some(script) {
+                                        confirmed_streak
+                                    } else {
+                                        0
+                                    };
+                                    let eff_streak = base_streak.saturating_add(mem_boost);
+                                    let mut triggered = false;
+                                    if strokes.len() >= 2 {
+                                        if let Some(decision) = ai_engine::evaluate_word_with_context(
+                                            &strokes, script, eff_streak,
+                                        ) {
+                                            match mode {
+                                                AiMode::SmartAlert => {
+                                                    let mut completed_words = collect_retro_strokes(
+                                                        script,
+                                                        decision.target_script,
+                                                        &mut sentence_history,
+                                                    );
+                                                    completed_words.push(strokes.clone());
+                                                    strokes.clear();
+                                                    let alert = PendingSmartAlert {
+                                                        fg_hwnd: fg_hwnd.0 as isize,
+                                                        current_script: script,
+                                                        target_script: decision.target_script,
+                                                        completed_words,
+                                                        trailing_space: true,
+                                                    };
+                                                    emit_and_show_smart_alert(
+                                                        &alert,
+                                                        &strokes,
+                                                        true,
+                                                        &app_handle,
+                                                    );
+                                                    active_alert = Some(alert);
                                                     triggered = true;
+                                                }
+                                                AiMode::AutoReplace => {
+                                                    let orig_typed =
+                                                        strokes_to_script_word(&strokes, script);
+                                                    if let Some(new_script) =
+                                                        apply_sentence_correction(
+                                                            fg_hwnd,
+                                                            &decision,
+                                                            script,
+                                                            &mut sentence_history,
+                                                            true,
+                                                            &app_handle,
+                                                            &state,
+                                                        )
+                                                    {
+                                                        last_auto_replaced = Some((
+                                                            orig_typed,
+                                                            script,
+                                                            Instant::now(),
+                                                        ));
+                                                        recent_forced_script = Some((
+                                                            win32::get_root_hwnd(fg_hwnd).0
+                                                                as isize,
+                                                            new_script,
+                                                            Instant::now(),
+                                                        ));
+                                                        confirmed_script = Some(new_script);
+                                                        confirmed_streak = 1;
+                                                        triggered = true;
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-                                }
 
-                                if !triggered {
-                                    let opposite_script = match script {
-                                        ActiveScript::Arabic => ActiveScript::English,
-                                        ActiveScript::English => ActiveScript::Arabic,
-                                    };
-                                    if ai_engine::is_strongly_confirmed_in_script(&strokes, script)
-                                    {
-                                        if confirmed_script == Some(script) {
-                                            confirmed_streak = confirmed_streak.saturating_add(1);
-                                        } else {
-                                            confirmed_script = Some(script);
-                                            confirmed_streak = 1;
+                                    if !triggered {
+                                        let opposite_script = match script {
+                                            ActiveScript::Arabic => ActiveScript::English,
+                                            ActiveScript::English => ActiveScript::Arabic,
+                                        };
+                                        if ai_engine::is_strongly_confirmed_in_script(
+                                            &strokes, script,
+                                        ) {
+                                            if confirmed_script == Some(script) {
+                                                confirmed_streak =
+                                                    confirmed_streak.saturating_add(1);
+                                            } else {
+                                                confirmed_script = Some(script);
+                                                confirmed_streak = 1;
+                                            }
+                                            if !ai_engine::is_plausible_in_script(
+                                                &strokes,
+                                                opposite_script,
+                                            ) {
+                                                sentence_history.clear();
+                                            }
                                         }
-                                        // Only clear retro buffer if the word is completely implausible in the opposite script
-                                        if !ai_engine::is_plausible_in_script(
+
+                                        if ai_engine::is_plausible_in_script(
                                             &strokes,
                                             opposite_script,
                                         ) {
+                                            let en_word: String =
+                                                strokes.iter().map(|k| k.en).collect();
+                                            let ar_word: String =
+                                                strokes.iter().map(|k| k.ar).collect();
+                                            let typed_char_count = match script {
+                                                ActiveScript::English => en_word.chars().count(),
+                                                ActiveScript::Arabic => ar_word.chars().count(),
+                                            };
+                                            if sentence_history.len() >= 10 {
+                                                sentence_history.remove(0);
+                                            }
+                                            sentence_history.push(CompletedWord {
+                                                strokes: strokes.clone(),
+                                                script,
+                                                typed_char_count,
+                                                en_word,
+                                                ar_word,
+                                            });
+                                        } else {
                                             sentence_history.clear();
                                         }
-                                    }
-
-                                    // Always retain any word that could make sense in the opposite language (e.g. "high"/"اهلا", "اه"/"hi")
-                                    if ai_engine::is_plausible_in_script(&strokes, opposite_script)
-                                    {
-                                        let en_word: String = strokes.iter().map(|k| k.en).collect();
-                                        let ar_word: String = strokes.iter().map(|k| k.ar).collect();
-                                        let typed_char_count = match script {
-                                            ActiveScript::English => en_word.chars().count(),
-                                            ActiveScript::Arabic => ar_word.chars().count(),
-                                        };
-                                        if sentence_history.len() >= 10 {
-                                            sentence_history.remove(0);
-                                        }
-                                        sentence_history.push(CompletedWord {
-                                            strokes: strokes.clone(),
-                                            script,
-                                            typed_char_count,
-                                            en_word,
-                                            ar_word,
-                                        });
-                                    } else {
-                                        sentence_history.clear();
                                     }
                                 }
                             }
@@ -1004,13 +1325,26 @@ fn run_ai_worker(
 
                 // Mapped bilingual character key
                 if let Some(mapped) = ai_engine::map_vk_to_bilingual(vk, shift_effective) {
-                    // If Smart Alert HUD is already visible, append stroke & live-update the preview!
                     if let Some(ref mut alert) = active_alert {
                         let (_, _, cur_bs, _) = build_alert_state_strings(alert, &strokes);
                         if cur_bs < 140 && strokes.len() < 48 {
                             alert.trailing_space = false;
                             strokes.push(mapped);
-                            emit_and_show_smart_alert(alert, &strokes, false, &app_handle);
+                            // If continuing to type turns the word into a learned Smart Memory word, auto-hide the alert!
+                            let (is_now_locked, _) = check_strokes_smart_memory(
+                                &state,
+                                alert.current_script,
+                                &strokes,
+                                false,
+                            );
+                            if is_now_locked {
+                                let sc = alert.current_script;
+                                hide_smart_alert(&mut active_alert, &app_handle);
+                                confirmed_script = Some(sc);
+                                confirmed_streak = 2;
+                            } else {
+                                emit_and_show_smart_alert(alert, &strokes, false, &app_handle);
+                            }
                         } else {
                             hide_smart_alert(&mut active_alert, &app_handle);
                             strokes.clear();
@@ -1085,56 +1419,64 @@ fn run_ai_worker(
 
                     if !user_dismissed_word && strokes.len() >= 2 {
                         if let Some(script) = word_script {
-                            let eff_streak = if confirmed_script == Some(script) {
-                                confirmed_streak
-                            } else {
-                                0
-                            };
-                            if let Some(decision) = ai_engine::evaluate_realtime_with_context(
-                                &strokes, script, eff_streak,
-                            ) {
-                                match mode {
-                                    AiMode::SmartAlert => {
-                                        let completed_words = collect_retro_strokes(
-                                            script,
-                                            decision.target_script,
-                                            &mut sentence_history,
-                                        );
-                                        let alert = PendingSmartAlert {
-                                            fg_hwnd: fg_hwnd.0 as isize,
-                                            current_script: script,
-                                            target_script: decision.target_script,
-                                            completed_words,
-                                            trailing_space: false,
-                                        };
-                                        emit_and_show_smart_alert(
-                                            &alert,
-                                            &strokes,
-                                            true,
-                                            &app_handle,
-                                        );
-                                        active_alert = Some(alert);
-                                    }
-                                    AiMode::AutoReplace => {
-                                        if let Some(new_script) = apply_sentence_correction(
-                                            fg_hwnd,
-                                            &decision,
-                                            script,
-                                            &mut sentence_history,
-                                            false,
-                                            &app_handle,
-                                            &state,
-                                        ) {
-                                            recent_forced_script = Some((
-                                                win32::get_root_hwnd(fg_hwnd).0 as isize,
-                                                new_script,
-                                                Instant::now(),
-                                            ));
-                                            confirmed_script = Some(new_script);
-                                            confirmed_streak = 1;
-                                            strokes.clear();
-                                            word_script = Some(new_script);
-                                            word_tainted = true;
+                            let (skip_mem, mem_boost) =
+                                check_strokes_smart_memory(&state, script, &strokes, true);
+                            if !skip_mem {
+                                let base_streak = if confirmed_script == Some(script) {
+                                    confirmed_streak
+                                } else {
+                                    0
+                                };
+                                let eff_streak = base_streak.saturating_add(mem_boost);
+                                if let Some(decision) = ai_engine::evaluate_realtime_with_context(
+                                    &strokes, script, eff_streak,
+                                ) {
+                                    match mode {
+                                        AiMode::SmartAlert => {
+                                            let completed_words = collect_retro_strokes(
+                                                script,
+                                                decision.target_script,
+                                                &mut sentence_history,
+                                            );
+                                            let alert = PendingSmartAlert {
+                                                fg_hwnd: fg_hwnd.0 as isize,
+                                                current_script: script,
+                                                target_script: decision.target_script,
+                                                completed_words,
+                                                trailing_space: false,
+                                            };
+                                            emit_and_show_smart_alert(
+                                                &alert,
+                                                &strokes,
+                                                true,
+                                                &app_handle,
+                                            );
+                                            active_alert = Some(alert);
+                                        }
+                                        AiMode::AutoReplace => {
+                                            let orig_typed = strokes_to_script_word(&strokes, script);
+                                            if let Some(new_script) = apply_sentence_correction(
+                                                fg_hwnd,
+                                                &decision,
+                                                script,
+                                                &mut sentence_history,
+                                                false,
+                                                &app_handle,
+                                                &state,
+                                            ) {
+                                                last_auto_replaced =
+                                                    Some((orig_typed, script, Instant::now()));
+                                                recent_forced_script = Some((
+                                                    win32::get_root_hwnd(fg_hwnd).0 as isize,
+                                                    new_script,
+                                                    Instant::now(),
+                                                ));
+                                                confirmed_script = Some(new_script);
+                                                confirmed_streak = 1;
+                                                strokes.clear();
+                                                word_script = Some(new_script);
+                                                word_tainted = true;
+                                            }
                                         }
                                     }
                                 }
@@ -1142,6 +1484,12 @@ fn run_ai_worker(
                         }
                     }
                 } else {
+                    commit_pending_word_memory(
+                        &mut pending_word_memory,
+                        &strokes,
+                        &state,
+                        &app_handle,
+                    );
                     hide_smart_alert(&mut active_alert, &app_handle);
                     word_tainted = true;
                     sentence_history.clear();
@@ -1186,7 +1534,6 @@ mod tests {
 
     #[test]
     fn test_smart_alert_mid_word_and_multi_word_preview() {
-        // User typing "hello world" while keyboard is Arabic -> "اثممخ صخقمي"
         let w1 = vec![
             mk("h", "ا"),
             mk("e", "ث"),
@@ -1215,11 +1562,14 @@ mod tests {
         assert_eq!(conv, "hello world");
         assert_eq!(bs, 11);
         assert_eq!(rep, "hello world");
+
+        let mem_words = extract_alert_memory_words(&alert, &w2);
+        assert!(mem_words.contains(&"صخقمي".to_string()));
+        assert!(mem_words.contains(&"اثممخ صخقمي".to_string()));
     }
 
     #[test]
     fn test_smart_alert_trailing_space_and_lam_alef_count() {
-        // User typed "اه " ("hi ") on Arabic keyboard (`trailing_space = true`)
         let hi_strokes = vec![mk("h", "ا"), mk("i", "ه")];
         let alert = PendingSmartAlert {
             fg_hwnd: 0,
@@ -1232,10 +1582,9 @@ mod tests {
         let (typed, conv, bs, rep) = build_alert_state_strings(&alert, &[]);
         assert_eq!(typed, "اه");
         assert_eq!(conv, "hi");
-        assert_eq!(bs, 3); // 2 Arabic chars + 1 trailing space
+        assert_eq!(bs, 3);
         assert_eq!(rep, "hi ");
 
-        // Verify 2-char Arabic ligature 'لا' ('b' key) counts 2 chars for Backspace when typed on Arabic layout
         let book_strokes = vec![mk("b", "لا"), mk("o", "خ"), mk("o", "خ"), mk("k", "ن")];
         let alert_book = PendingSmartAlert {
             fg_hwnd: 0,
@@ -1247,7 +1596,7 @@ mod tests {
         let (t2, c2, bs2, rep2) = build_alert_state_strings(&alert_book, &book_strokes);
         assert_eq!(t2, "لاخخن");
         assert_eq!(c2, "book");
-        assert_eq!(bs2, 5); // 'ل' + 'ا' + 'خ' + 'خ' + 'ن' = 5 UTF-16 chars!
+        assert_eq!(bs2, 5);
         assert_eq!(rep2, "book");
     }
 }

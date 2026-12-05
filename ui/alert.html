@@ -189,6 +189,53 @@
       color: #cbd5e1;
     }
 
+    .kbd-shift {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.35), rgba(6, 182, 212, 0.35));
+      color: #a7f3d0;
+      border-color: rgba(52, 211, 153, 0.55);
+    }
+
+    .memory-hint-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 12px;
+      color: #94a3b8;
+      padding-top: 2px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      width: 100%;
+    }
+
+    .glass-card.memory-saved-mode {
+      border-color: rgba(52, 211, 153, 0.65);
+      box-shadow:
+        0 20px 50px rgba(2, 6, 23, 0.6),
+        0 0 36px rgba(16, 185, 129, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    }
+
+    .memory-saved-banner {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 800;
+      color: #a7f3d0;
+      padding: 4px 6px;
+    }
+
+    .glass-card.memory-saved-mode .alert-header,
+    .glass-card.memory-saved-mode .preview-pill,
+    .glass-card.memory-saved-mode .actions-row,
+    .glass-card.memory-saved-mode .memory-hint-row {
+      display: none;
+    }
+
+    .glass-card.memory-saved-mode .memory-saved-banner {
+      display: inline-flex;
+    }
+
     .divider {
       width: 1px;
       height: 16px;
@@ -224,6 +271,16 @@
           <span class="kbd-key kbd-space">المسافة Space</span>
         </div>
       </div>
+
+      <div class="memory-hint-row">
+        <span>لحفظ الكلمة في الذاكرة الذكية نهائياً انقر</span>
+        <span class="kbd-key kbd-shift">Shift ⇧</span>
+      </div>
+
+      <div class="memory-saved-banner" id="memorySavedBanner">
+        <span>🧠</span>
+        <span id="memorySavedText"></span>
+      </div>
     </div>
   </div>
 
@@ -235,11 +292,13 @@
     const typedEl = document.getElementById("typedPreview");
     const convertedEl = document.getElementById("convertedPreview");
     const targetHintEl = document.getElementById("targetLangHint");
+    const memorySavedTextEl = document.getElementById("memorySavedText");
 
     let cardTimer = null;
 
     listen("smart-alert-show", (event) => {
       const p = event.payload;
+      cardEl.classList.remove("memory-saved-mode");
       headlineEl.textContent = `أنت الآن تكتب باللغة ${p.current_lang_ar}`;
       typedEl.textContent = p.typed_preview;
       convertedEl.textContent = p.converted_preview;
@@ -264,12 +323,27 @@
       }
     });
 
+    listen("smart-memory-saved", (event) => {
+      const p = event.payload;
+      if (cardTimer) {
+        clearTimeout(cardTimer);
+        cardTimer = null;
+      }
+      flashEl.classList.remove("animate");
+      memorySavedTextEl.textContent = p.auto_learned
+        ? `تعلّمت الذاكرة الذكية «${p.word}» تلقائياً — لن يتم تصحيحها مجدداً`
+        : `تم حفظ «${p.word}» في الذاكرة الذكية — لن يتم تصحيحها مجدداً`;
+      cardEl.classList.add("memory-saved-mode");
+      cardEl.classList.add("visible");
+    });
+
     listen("smart-alert-hide", () => {
       if (cardTimer) {
         clearTimeout(cardTimer);
         cardTimer = null;
       }
       cardEl.classList.remove("visible");
+      cardEl.classList.remove("memory-saved-mode");
       flashEl.classList.remove("animate");
     });
   </script>

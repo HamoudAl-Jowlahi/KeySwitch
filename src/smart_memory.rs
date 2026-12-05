@@ -1,0 +1,262 @@
+use crate::ai_engine::{self, ActiveScript};
+use crate::models::{PersistedConfig, SmartMemoryEntry};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryProtection {
+    /// Word has no learned resistance yet
+    None,
+    /// User cancelled once (`confidence` 40..89): raise threshold so borderline suggestions back off
+    SoftBoost(u8),
+    /// User pinned via `Shift` OR cancelled 2+ times: permanently learned, never suggest/correct again!
+    Locked,
+}
+
+fn script_code(script: ActiveScript) -> &'static str {
+    match script {
+        ActiveScript::Arabic => "ar",
+        ActiveScript::English => "en",
+    }
+}
+
+pub fn normalize_word_for_script(script: ActiveScript, raw: &str) -> String {
+    let trimmed = raw.trim();
+    match script {
+        ActiveScript::Arabic => ai_engine::normalize_ar(trimmed),
+        ActiveScript::English => trimmed.to_ascii_lowercase(),
+    }
+}
+
+pub fn make_memory_key(script: ActiveScript, raw: &str) -> Option<String> {
+    let norm = normalize_word_for_script(script, raw);
+    if norm.chars().count() < 2 {
+        return None;
+    }
+    Some(format!("{}:{}", script_code(script), norm))
+}
+
+/// Checks how strongly Smart Memory protects `raw_word` when typed in `script`.
+pub fn check_protection(
+    cfg: &PersistedConfig,
+    script: ActiveScript,
+    raw_word: &str,
+) -> MemoryProtection {
+    let Some(key) = make_memory_key(script, raw_word) else {
+        return MemoryProtection::None;
+    };
+    let Some(entry) = cfg.smart_memory.get(&key) else {
+        return MemoryProtection::None;
+    };
+    if entry.locked || entry.dismiss_count >= 2 || entry.confidence >= 90 {
+        MemoryProtection::Locked
+    } else if entry.confidence >= 40 {
+        MemoryProtection::SoftBoost(entry.confidence)
+    } else {
+        MemoryProtection::None
+    }
+}
+
+/// Checks if `raw_prefix` (typed mid-word before Space) is either protected itself OR is the prefix
+/// of a learned word in `SmartMemory`, preventing premature mid-word flashes while typing a learned word!
+pub fn is_prefix_protected(
+    cfg: &PersistedConfig,
+    script: ActiveScript,
+    raw_prefix: &str,
+) -> bool {
+    let Some(prefix_key) = make_memory_key(script, raw_prefix) else {
+        return false;
+    };
+    if let Some(exact) = cfg.smart_memory.get(&prefix_key) {
+        if exact.locked || exact.dismiss_count >= 2 || exact.confidence >= 50 {
+            return true;
+        }
+    }
+    cfg.smart_memory.iter().any(|(k, entry)| {
+        (entry.locked || entry.dismiss_count >= 2 || entry.confidence >= 55)
+            && k.starts_with(&prefix_key)
+    })
+}
+
+/// Manual instant save via `Shift` tap: immediately locks the word(s) at 100% confidence forever.
+/// Returns the primary display word saved.
+pub fn record_shift_pin(
+    cfg: &mut PersistedConfig,
+    script: ActiveScript,
+    words: &[String],
+) -> Option<String> {
+    let mut primary_saved: Option<String> = None;
+    let sc = script_code(script).to_string();
+
+    for raw in words {
+        let trimmed = raw.trim();
+        let Some(key) = make_memory_key(script, trimmed) else {
+            continue;
+        };
+        let entry = cfg.smart_memory.entry(key).or_insert_with(|| SmartMemoryEntry {
+            word: trimmed.to_string(),
+            script: sc.clone(),
+            dismiss_count: 0,
+            accept_count: 0,
+            confidence: 0,
+            locked: false,
+        });
+        entry.word = trimmed.to_string();
+        entry.dismiss_count = entry.dismiss_count.max(1);
+        entry.confidence = 100;
+        entry.locked = true;
+        primary_saved = Some(trimmed.to_string());
+    }
+
+    primary_saved
+}
+
+/// Behavioral learning on cancellation (`Space` / `Esc` on Smart Alert, or immediate Undo after Auto-Replace):
+/// - 1st cancellation: `confidence` rises to 55% (`SoftBoost`).
+/// - 2nd+ cancellation: `confidence` reaches 100% and `locked = true` permanently!
+/// Returns `Some(word)` if this cancellation caused the word to cross into permanent `locked` state.
+pub fn record_dismissal(
+    cfg: &mut PersistedConfig,
+    script: ActiveScript,
+    words: &[String],
+) -> Option<String> {
+    let mut newly_locked_word: Option<String> = None;
+    let sc = script_code(script).to_string();
+
+    for raw in words {
+        let trimmed = raw.trim();
+        let Some(key) = make_memory_key(script, trimmed) else {
+            continue;
+        };
+        let entry = cfg.smart_memory.entry(key).or_insert_with(|| SmartMemoryEntry {
+            word: trimmed.to_string(),
+            script: sc.clone(),
+            dismiss_count: 0,
+            accept_count: 0,
+            confidence: 0,
+            locked: false,
+        });
+        let was_locked = entry.locked;
+        entry.word = trimmed.to_string();
+        entry.dismiss_count = entry.dismiss_count.saturating_add(1);
+        entry.confidence = (entry.confidence as u32 + 55).min(100) as u8;
+
+        if entry.dismiss_count >= 2 || entry.confidence >= 90 {
+            entry.locked = true;
+            entry.confidence = 100;
+            if !was_locked {
+                newly_locked_word = Some(trimmed.to_string());
+            }
+        }
+    }
+
+    newly_locked_word
+}
+
+/// Behavioral feedback when the user accepts a conversion (`Enter`):
+/// If a word was only tentatively boosted (`!locked`), reduce its confidence so a single accidental Space
+/// never blocks genuine mistakes. Returns `true` if `smart_memory` was modified.
+pub fn record_acceptance(
+    cfg: &mut PersistedConfig,
+    script: ActiveScript,
+    words: &[String],
+) -> bool {
+    let mut changed = false;
+    for raw in words {
+        let Some(key) = make_memory_key(script, raw) else {
+            continue;
+        };
+        if let Some(entry) = cfg.smart_memory.get_mut(&key) {
+            if !entry.locked {
+                entry.accept_count = entry.accept_count.saturating_add(1);
+                entry.confidence = entry.confidence.saturating_sub(35);
+                if entry.confidence == 0 {
+                    entry.dismiss_count = 0;
+                }
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// Counts words that Smart Memory has permanently learned (`locked` or `dismiss_count >= 2`).
+pub fn count_learned_words(cfg: &PersistedConfig) -> usize {
+    cfg.smart_memory
+        .values()
+        .filter(|e| e.locked || e.dismiss_count >= 2 || e.confidence >= 90)
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_adaptive_learning_from_repeated_dismissals() {
+        let mut cfg = PersistedConfig::default();
+        let words = vec!["igh".to_string()];
+
+        assert_eq!(
+            check_protection(&cfg, ActiveScript::English, "igh"),
+            MemoryProtection::None
+        );
+
+        // 1st dismissal -> SoftBoost (55%), not permanently locked yet
+        let locked_1 = record_dismissal(&mut cfg, ActiveScript::English, &words);
+        assert!(locked_1.is_none());
+        assert_eq!(
+            check_protection(&cfg, ActiveScript::English, "IGH"),
+            MemoryProtection::SoftBoost(55)
+        );
+
+        // 2nd dismissal -> Permanently locked (100%)!
+        let locked_2 = record_dismissal(&mut cfg, ActiveScript::English, &words);
+        assert_eq!(locked_2.as_deref(), Some("igh"));
+        assert_eq!(
+            check_protection(&cfg, ActiveScript::English, "igh"),
+            MemoryProtection::Locked
+        );
+        assert_eq!(count_learned_words(&cfg), 1);
+    }
+
+    #[test]
+    fn test_instant_shift_pin_and_prefix_protection() {
+        let mut cfg = PersistedConfig::default();
+        let saved = record_shift_pin(
+            &mut cfg,
+            ActiveScript::Arabic,
+            &["هنسفلقشة".to_string()],
+        );
+        assert_eq!(saved.as_deref(), Some("هنسفلقشة"));
+
+        // Exact match (including normalized ة/ه) is immediately Locked
+        assert_eq!(
+            check_protection(&cfg, ActiveScript::Arabic, "هنسفلقشه"),
+            MemoryProtection::Locked
+        );
+
+        // Mid-word prefixes ("هنس", "هنسف", "هنسفل") are protected from premature realtime triggers!
+        assert!(is_prefix_protected(&cfg, ActiveScript::Arabic, "هنس"));
+        assert!(is_prefix_protected(&cfg, ActiveScript::Arabic, "هنسف"));
+        assert!(!is_prefix_protected(&cfg, ActiveScript::Arabic, "اثم"));
+    }
+
+    #[test]
+    fn test_acceptance_decays_tentative_single_dismissal() {
+        let mut cfg = PersistedConfig::default();
+        let words = vec!["اثممخ".to_string()];
+
+        // Dismissed once by accident -> SoftBoost(55)
+        record_dismissal(&mut cfg, ActiveScript::Arabic, &words);
+        assert_eq!(
+            check_protection(&cfg, ActiveScript::Arabic, "اثممخ"),
+            MemoryProtection::SoftBoost(55)
+        );
+
+        // Next time user presses Enter (accepts conversion) -> decays back below SoftBoost!
+        assert!(record_acceptance(&mut cfg, ActiveScript::Arabic, &words));
+        assert_eq!(
+            check_protection(&cfg, ActiveScript::Arabic, "اثممخ"),
+            MemoryProtection::None
+        );
+    }
+}

@@ -229,7 +229,7 @@ pub fn warmup_model() {
     let _ = model();
 }
 
-fn normalize_ar(s: &str) -> String {
+pub(crate) fn normalize_ar(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let len = chars.len();
     chars

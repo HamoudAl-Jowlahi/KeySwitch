@@ -32,8 +32,9 @@ use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, GetKeyboardLayoutList, SendInput, HKL, INPUT, INPUT_0, INPUT_KEYBOARD,
-    KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK,
+    GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, SendInput, HKL, INPUT, INPUT_0,
+    INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
+    VK_BACK, VK_CAPITAL,
 };
 use windows::Win32::UI::Shell::{
     IShellLinkW, IsUserAnAdmin, SHGetFileInfoW, ShellExecuteW, ShellLink, SHFILEINFOW, SHGFI_ICON,
@@ -77,6 +78,11 @@ pub fn terminate_other_keyswitch_instances() {
             .creation_flags(CREATE_NO_WINDOW)
             .output();
     }
+}
+
+/// Checks whether Caps Lock is currently toggled ON at the OS level (without modifying it).
+pub fn is_caps_lock_on() -> bool {
+    unsafe { (GetKeyState(VK_CAPITAL.0 as i32) & 1) != 0 }
 }
 
 /// Applies click-through, non-activating, tool-window extended styles to the Smart Alert overlay
