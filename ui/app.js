@@ -173,7 +173,7 @@ let state = {
   search: "",
   activeWindow: null,
   smartMemoryCount: 0,
-  appVersion: "1.1.0",
+  appVersion: "1.1.1",
   availableUpdate: null,
   isUpdating: false,
 };

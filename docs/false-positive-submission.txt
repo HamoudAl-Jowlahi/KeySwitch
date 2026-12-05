@@ -1,0 +1,23 @@
+Submission type: Software developer - file incorrectly detected as malware
+File: KeySwitch.exe (v1.1.1)
+SHA256: 463E979793E82C986EE116541B8B324881EB638DFDBF6615BC30326344F8CED1
+Product: KeySwitch - Smart keyboard layout switcher
+Developer: Hamoud Al-Jowlahi
+Source code (public): https://github.com/HamoudAl-Jowlahi/KeySwitch
+Release page: https://github.com/HamoudAl-Jowlahi/KeySwitch/releases
+
+Additional information:
+KeySwitch is an open-source Arabic/English keyboard layout switcher for Windows 10/11 written in Rust (Tauri).
+It detects when the user types with the wrong keyboard layout (for example "hgsghl" typed instead of an
+Arabic word) and offers to convert the text.
+
+To do this it uses a low-level keyboard hook (SetWindowsHookEx WH_KEYBOARD_LL) and SendInput to replace the
+mistyped text. This is the likely cause of the heuristic detection. Typed text is processed in memory only,
+never written to disk and never sent over the network. The application contains an offline statistical
+language model and has no telemetry. Its only network request is a GET to the GitHub Releases API to check
+for a newer version, and a download of KeySwitch.exe from the same repository when the user clicks Update.
+
+The application runs elevated so it can work inside administrator applications (requireAdministrator manifest).
+The full source code is available for review at the link above (hook: src/ai_monitor.rs, network: src/updater.rs).
+
+Please review and remove the detection. Thank you.

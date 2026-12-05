@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "KeySwitch",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "identifier": "com.keyswitch.app",
   "build": {
     "frontendDist": "ui"
@@ -28,6 +28,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Hamoud Al-Jowlahi",
+    "copyright": "Copyright (c) 2026 Hamoud Al-Jowlahi. Open source: github.com/HamoudAl-Jowlahi/KeySwitch",
+    "shortDescription": "KeySwitch - Smart keyboard layout switcher (offline, open source)",
+    "longDescription": "Open-source Arabic/English keyboard layout switcher. Works fully offline; the only network use is checking GitHub Releases for updates.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
