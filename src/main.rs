@@ -192,34 +192,105 @@ async fn install_update(
 }
 
 fn main() {
-    // Fallback runtime elevation check in case Windows CompatLayer bypassed requireAdministrator
+    config::install_panic_hook();
+
     let args: Vec<String> = std::env::args().collect();
-    let elevated_attempted = args.iter().any(|a| a == "--elevated-Attempted");
-    if !win32::is_running_as_admin() && !elevated_attempted {
-        if win32::relaunch_as_admin() {
-            return;
-        }
+
+    // Handle full Windows "Installed Apps" uninstallation cleanly (`KeySwitch.exe --uninstall`)
+    if args.iter().any(|a| a == "--uninstall") {
+        config::append_startup_log("Performing requested uninstallation (--uninstall)...");
+        win32::perform_full_uninstall();
+        return;
     }
 
     let just_updated_ver = args
         .windows(2)
         .find(|w| w[0] == "--just-updated")
         .map(|w| w[1].clone());
+    let just_installed_from = args
+        .windows(2)
+        .find(|w| w[0] == "--just-installed-from")
+        .map(|w| w[1].clone());
+    let no_relocate = args.iter().any(|a| a == "--no-relocate");
 
-    if just_updated_ver.is_some() {
-        std::thread::sleep(std::time::Duration::from_millis(450));
+    // Fallback runtime elevation check ONLY if Windows CompatLayer bypassed app.manifest requireAdministrator.
+    // Run BEFORE canonical relocation/upgrade so file replacement & hooks have Administrator rights if granted.
+    let elevated_attempted = args.iter().any(|a| a == "--elevated-Attempted");
+    if !win32::is_running_as_admin() && !elevated_attempted {
+        // Quick peek: if same version is already running elevated, just wake it without prompting UAC!
+        let rec = config::load_installation_record();
+        if just_updated_ver.is_none()
+            && just_installed_from.is_none()
+            && !updater::is_newer_version(&rec.version, updater::APP_VERSION)
+            && win32::try_activate_if_already_running()
+        {
+            config::append_startup_log("Activated existing elevated instance without UAC re-prompt.");
+            return;
+        }
+        if win32::relaunch_as_admin() {
+            config::append_startup_log("Relaunched with Administrator elevation; parent exiting.");
+            return;
+        }
+        config::append_startup_log(
+            "Elevation declined or unavailable; continuing in standard user mode.",
+        );
     }
 
-    // Ensure any older background KeySwitch process is terminated & clean up leftover self-update files
-    win32::terminate_other_keyswitch_instances();
+    // Reconcile single-instance activation vs. version upgrade & canonical installation replacement:
+    // - Same version running -> brings existing window to front and exits.
+    // - Newer version opened -> stops old running version, replaces canonical install, and removes old copies!
+    let stopped_old_paths = match win32::reconcile_version_and_single_instance(
+        just_updated_ver.as_deref(),
+        just_installed_from.as_deref(),
+        no_relocate,
+    ) {
+        win32::StartupInstanceDecision::ExitActivatedExisting => {
+            config::append_startup_log(
+                "Same/newer version already running; brought existing window to front and exited.",
+            );
+            return;
+        }
+        win32::StartupInstanceDecision::ExitRelocatedToCanonical => {
+            config::append_startup_log(
+                "Installed/replaced canonical system KeySwitch.exe and launched it; temporary copy exiting.",
+            );
+            return;
+        }
+        win32::StartupInstanceDecision::ContinueAsPrimary { stopped_old_paths } => stopped_old_paths,
+    };
+
+    if just_updated_ver.is_some() {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+
+    // Atomically acquire and hold the Win32 single-instance mutex for the lifetime of this process.
+    if !win32::acquire_single_instance(just_updated_ver.is_some() || !stopped_old_paths.is_empty()) {
+        config::append_startup_log(
+            "Concurrent startup lost mutex race; existing instance activated, exiting cleanly.",
+        );
+        return;
+    }
+
+    config::append_startup_log(&format!(
+        "Primary KeySwitch v{} starting (admin={}, args={:?})",
+        updater::APP_VERSION,
+        win32::is_running_as_admin(),
+        args
+    ));
+
     updater::cleanup_leftover_update_files();
+    win32::spawn_post_startup_cleanup_and_system_sync(just_installed_from, stopped_old_paths);
 
     let start_minimized_arg = args.iter().any(|a| a == "--minimized");
+    let autostart_arg = args.iter().any(|a| a == "--autostart");
 
     let mut loaded_config = config::load_config();
     loaded_config.settings.start_with_windows = win32::is_autostart_enabled();
-    let should_hide_on_start =
-        just_updated_ver.is_none() && (start_minimized_arg || loaded_config.settings.start_minimized);
+
+    // Manual user launches (no --minimized / --autostart CLI flag) ALWAYS open the Dashboard window!
+    // Only automatic Windows Startup (--autostart with start_minimized=true, or explicit --minimized) starts hidden.
+    let should_hide_on_start = just_updated_ver.is_none()
+        && (start_minimized_arg || (autostart_arg && loaded_config.settings.start_minimized));
 
     let layouts = win32::get_installed_keyboard_layouts();
     let shared_state = Arc::new(SharedState::new(loaded_config, layouts));
@@ -232,7 +303,7 @@ fn main() {
     let state_for_setup = shared_state.clone();
     let update_state_for_setup = update_state.clone();
 
-    tauri::Builder::default()
+    let run_result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(shared_state)
         .manage(update_state)
@@ -250,8 +321,11 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
+            // Listen for future second-instance launches so clicking KeySwitch.exe restores this window!
+            win32::spawn_single_instance_wakeup_listener(handle.clone());
+
             // Create hidden, transparent, non-activating frosted-glass HUD overlay window for Smart Alert Mode
-            let _ = tauri::WebviewWindowBuilder::new(
+            if let Err(e) = tauri::WebviewWindowBuilder::new(
                 app,
                 "alert",
                 tauri::WebviewUrl::App("alert.html".into()),
@@ -264,20 +338,43 @@ fn main() {
             .focused(false)
             .shadow(false)
             .visible(false)
-            .build();
+            .build()
+            {
+                config::append_startup_log(&format!("Warning: alert overlay build failed: {}", e));
+            }
             win32::init_alert_overlay_styles();
 
-            tray::setup_tray(&handle, state_for_setup.clone())?;
+            // Resilient System Tray setup (if Windows Explorer taskbar isn't ready yet at fast logon, retry once)
+            if let Err(e) = tray::setup_tray(&handle, state_for_setup.clone()) {
+                config::append_startup_log(&format!(
+                    "Warning: initial tray setup failed ({}); retrying in 2s...",
+                    e
+                ));
+                let retry_handle = handle.clone();
+                let retry_state = state_for_setup.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    if let Err(e2) = tray::setup_tray(&retry_handle, retry_state) {
+                        config::append_startup_log(&format!("Tray retry failed: {}", e2));
+                    }
+                });
+            }
+
             ai_monitor::start_ai_keyboard_monitor(handle.clone(), state_for_setup.clone());
             monitor::start_window_monitor(handle.clone(), state_for_setup.clone());
             updater::start_background_update_watcher(handle.clone(), update_state_for_setup.clone());
 
-            if should_hide_on_start {
-                if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
+                if should_hide_on_start {
                     let _ = window.hide();
+                } else {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
                 }
             }
 
+            config::append_startup_log("KeySwitch setup completed successfully.");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -286,6 +383,14 @@ fn main() {
                 api.prevent_close();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running KeySwitch");
+        .run(tauri::generate_context!());
+
+    if let Err(err) = run_result {
+        let msg = format!(
+            "تعذّر تشغيل واجهة KeySwitch (WebView2):\n{}\n\nتأكد من تثبيت Microsoft Edge WebView2 Runtime وعدم حظر المجلد.",
+            err
+        );
+        config::append_startup_log(&format!("FATAL Tauri run error: {}", err));
+        win32::show_error_message_box(&msg);
+    }
 }

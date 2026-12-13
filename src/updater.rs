@@ -423,6 +423,7 @@ pub fn download_and_install_update(
             }
 
             let _ = Command::new(&cur_exe)
+                .arg("--no-relocate")
                 .arg("--just-updated")
                 .arg(&update.latest_version)
                 .creation_flags(CREATE_NO_WINDOW)
@@ -435,7 +436,7 @@ pub fn download_and_install_update(
         // Fallback path (e.g. FAT32/exFAT external drive): helper script in %TEMP% waits 1s, swaps, and relaunches
         let script_path = std::env::temp_dir().join("keyswitch_apply_update.cmd");
         let script = format!(
-            "@echo off\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\" --just-updated {}\r\ndel \"%~f0\"\r\n",
+            "@echo off\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\" --no-relocate --just-updated {}\r\ndel \"%~f0\"\r\n",
             tmp_path.to_string_lossy(),
             cur_exe.to_string_lossy(),
             cur_exe.to_string_lossy(),

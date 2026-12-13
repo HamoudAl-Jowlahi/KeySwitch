@@ -1,6 +1,6 @@
 Submission type: Software developer - file incorrectly detected as malware
-File: KeySwitch.exe (v1.1.1)
-SHA256: 463E979793E82C986EE116541B8B324881EB638DFDBF6615BC30326344F8CED1
+File: KeySwitch.exe (v1.1.2)
+SHA256: 7B2DD83B4E9CCDE9582788875E71959CDF14DDA4DE6086C21F56C71B02C2BE1F
 Product: KeySwitch - Smart keyboard layout switcher
 Developer: Hamoud Al-Jowlahi
 Source code (public): https://github.com/HamoudAl-Jowlahi/KeySwitch
