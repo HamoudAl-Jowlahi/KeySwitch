@@ -196,13 +196,6 @@ fn main() {
 
     let args: Vec<String> = std::env::args().collect();
 
-    // Handle full Windows "Installed Apps" uninstallation cleanly (`KeySwitch.exe --uninstall`)
-    if args.iter().any(|a| a == "--uninstall") {
-        config::append_startup_log("Performing requested uninstallation (--uninstall)...");
-        win32::perform_full_uninstall();
-        return;
-    }
-
     let just_updated_ver = args
         .windows(2)
         .find(|w| w[0] == "--just-updated")
@@ -214,10 +207,8 @@ fn main() {
     let no_relocate = args.iter().any(|a| a == "--no-relocate");
 
     // Fallback runtime elevation check ONLY if Windows CompatLayer bypassed app.manifest requireAdministrator.
-    // Run BEFORE canonical relocation/upgrade so file replacement & hooks have Administrator rights if granted.
     let elevated_attempted = args.iter().any(|a| a == "--elevated-Attempted");
     if !win32::is_running_as_admin() && !elevated_attempted {
-        // Quick peek: if same version is already running elevated, just wake it without prompting UAC!
         let rec = config::load_installation_record();
         if just_updated_ver.is_none()
             && just_installed_from.is_none()
@@ -236,9 +227,9 @@ fn main() {
         );
     }
 
-    // Reconcile single-instance activation vs. version upgrade & canonical installation replacement:
+    // Reconcile single-instance activation vs. clean in-place version upgrade:
     // - Same version running -> brings existing window to front and exits.
-    // - Newer version opened -> stops old running version, replaces canonical install, and removes old copies!
+    // - Newer version opened -> cooperatively stops old running version, upgrades existing path in-place, and cleans up old copies!
     let stopped_old_paths = match win32::reconcile_version_and_single_instance(
         just_updated_ver.as_deref(),
         just_installed_from.as_deref(),
@@ -250,9 +241,9 @@ fn main() {
             );
             return;
         }
-        win32::StartupInstanceDecision::ExitRelocatedToCanonical => {
+        win32::StartupInstanceDecision::ExitUpgradedExistingPath => {
             config::append_startup_log(
-                "Installed/replaced canonical system KeySwitch.exe and launched it; temporary copy exiting.",
+                "Upgraded existing installed KeySwitch.exe in-place and launched it; temporary copy exiting.",
             );
             return;
         }

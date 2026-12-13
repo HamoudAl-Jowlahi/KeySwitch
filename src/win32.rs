@@ -29,15 +29,14 @@ use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, STGM_READ,
 };
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegDeleteValueW, RegEnumKeyExW, RegOpenKeyExW,
-    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ,
-    KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_OPEN_CREATE_OPTIONS, REG_SZ, REG_VALUE_TYPE,
+    RegCloseKey, RegDeleteValueW, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
+    REG_VALUE_TYPE,
 };
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, OpenEventW, OpenMutexW, OpenProcess, QueryFullProcessImageNameW,
-    SetEvent, TerminateProcess, WaitForSingleObject, EVENT_MODIFY_STATE, INFINITE,
-    PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_TERMINATE, SYNCHRONIZATION_ACCESS_RIGHTS,
+    SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE, INFINITE, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZATION_ACCESS_RIGHTS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, SendInput, HKL, INPUT, INPUT_0,
@@ -65,10 +64,12 @@ pub const ALERT_OVERLAY_TITLE: &str = "KeySwitchSmartAlertOverlay";
 
 const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\KeySwitch_SingleInstance_Mutex_v1";
 const SHOW_WINDOW_EVENT_NAME: &str = "Local\\KeySwitch_ShowWindow_Event_v1";
+const SHUTDOWN_EVENT_NAME: &str = "Local\\KeySwitch_Shutdown_Event_v1";
 const SYNCHRONIZE_RIGHT: SYNCHRONIZATION_ACCESS_RIGHTS = SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000);
 
 static SINGLE_INSTANCE_MUTEX_HANDLE: OnceLock<isize> = OnceLock::new();
 static SHOW_WINDOW_EVENT_HANDLE: OnceLock<isize> = OnceLock::new();
+static SHUTDOWN_EVENT_HANDLE: OnceLock<isize> = OnceLock::new();
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -136,17 +137,14 @@ pub fn try_activate_if_already_running() -> bool {
     }
 }
 
-/// Atomically acquires and retains the Win32 single-instance mutex and window-wakeup event.
-/// - On normal duplicate launch (`wait_for_update_exit == false`): activates the existing window and returns `false`
-///   instead of killing the running process (zero `taskkill` spawns, zero WebView2 lock collisions).
-/// - On self-update restart (`wait_for_update_exit == true`, `--just-updated`): waits up to ~4s for the exiting
-///   old process to release the mutex cleanly before taking over.
+/// Atomically acquires and retains the Win32 single-instance mutex, wakeup event, and cooperative shutdown event.
 pub fn acquire_single_instance(wait_for_update_exit: bool) -> bool {
     let mutex_w = to_wide_null(SINGLE_INSTANCE_MUTEX_NAME);
-    let event_w = to_wide_null(SHOW_WINDOW_EVENT_NAME);
+    let show_ev_w = to_wide_null(SHOW_WINDOW_EVENT_NAME);
+    let quit_ev_w = to_wide_null(SHUTDOWN_EVENT_NAME);
     let max_attempts = if wait_for_update_exit { 26 } else { 1 };
 
-    for attempt in 0..max_attempts {
+    for _attempt in 0..max_attempts {
         unsafe {
             match CreateMutexW(None, false, PCWSTR(mutex_w.as_ptr())) {
                 Ok(h) => {
@@ -154,40 +152,23 @@ pub fn acquire_single_instance(wait_for_update_exit: bool) -> bool {
                     if last_err != ERROR_ALREADY_EXISTS {
                         let _ = SINGLE_INSTANCE_MUTEX_HANDLE.set(h.0 as isize);
                         if let Ok(ev) =
-                            CreateEventW(None, false, false, PCWSTR(event_w.as_ptr()))
+                            CreateEventW(None, false, false, PCWSTR(show_ev_w.as_ptr()))
                         {
                             let _ = SHOW_WINDOW_EVENT_HANDLE.set(ev.0 as isize);
+                        }
+                        if let Ok(qev) =
+                            CreateEventW(None, false, false, PCWSTR(quit_ev_w.as_ptr()))
+                        {
+                            let _ = SHUTDOWN_EVENT_HANDLE.set(qev.0 as isize);
                         }
                         return true;
                     }
 
-                    // Another instance currently holds the mutex
                     let _ = CloseHandle(h);
 
                     if !wait_for_update_exit {
                         activate_existing_keyswitch_instance();
                         return false;
-                    }
-
-                    // Self-update handover: give the old exiting process time to close WebView2 cleanly.
-                    // Only if still stuck near the end of the 4s window, terminate the old window's PID directly via Win32.
-                    if attempt == 20 {
-                        let title_w = to_wide_null(MAIN_WINDOW_TITLE);
-                        if let Ok(old_hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_w.as_ptr()))
-                        {
-                            if !old_hwnd.0.is_null() {
-                                let mut old_pid = 0u32;
-                                GetWindowThreadProcessId(old_hwnd, Some(&mut old_pid));
-                                if old_pid != 0 && old_pid != std::process::id() {
-                                    if let Ok(proc_h) =
-                                        OpenProcess(PROCESS_TERMINATE, false, old_pid)
-                                    {
-                                        let _ = TerminateProcess(proc_h, 0);
-                                        let _ = CloseHandle(proc_h);
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
                 Err(_) => {
@@ -204,28 +185,39 @@ pub fn acquire_single_instance(wait_for_update_exit: bool) -> bool {
     false
 }
 
-/// Spawns a zero-CPU background listener thread that waits on the Win32 wakeup event
-/// and brings the main Tauri Dashboard window to the foreground whenever a second launch occurs.
+/// Spawns zero-CPU background listeners for:
+/// 1. `SHOW_WINDOW_EVENT_NAME` -> brings main Dashboard window to front when the same version is re-opened.
+/// 2. `SHUTDOWN_EVENT_NAME` -> cooperatively exits when a newer version is installed/launched.
 pub fn spawn_single_instance_wakeup_listener(app_handle: AppHandle) {
-    let Some(&raw_ev) = SHOW_WINDOW_EVENT_HANDLE.get() else {
-        return;
-    };
-    if raw_ev == 0 {
-        return;
+    if let Some(&raw_ev) = SHOW_WINDOW_EVENT_HANDLE.get() {
+        if raw_ev != 0 {
+            let show_handle = app_handle.clone();
+            std::thread::spawn(move || loop {
+                let wait_res = unsafe { WaitForSingleObject(HANDLE(raw_ev as *mut _), INFINITE) };
+                if wait_res != WAIT_OBJECT_0 {
+                    break;
+                }
+                if let Some(window) = show_handle.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+                bring_main_window_to_front();
+            });
+        }
     }
 
-    std::thread::spawn(move || loop {
-        let wait_res = unsafe { WaitForSingleObject(HANDLE(raw_ev as *mut _), INFINITE) };
-        if wait_res != WAIT_OBJECT_0 {
-            break;
+    if let Some(&raw_quit) = SHUTDOWN_EVENT_HANDLE.get() {
+        if raw_quit != 0 {
+            std::thread::spawn(move || {
+                let wait_res =
+                    unsafe { WaitForSingleObject(HANDLE(raw_quit as *mut _), INFINITE) };
+                if wait_res == WAIT_OBJECT_0 {
+                    app_handle.exit(0);
+                }
+            });
         }
-        if let Some(window) = app_handle.get_webview_window("main") {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
-        bring_main_window_to_front();
-    });
+    }
 }
 
 /// Displays a native Windows error dialog if a fatal runtime initialization error ever occurs.
@@ -1014,46 +1006,6 @@ pub fn is_verified_keyswitch_exe(path: &Path) -> bool {
     false
 }
 
-/// Creates or updates a Windows `.lnk` shortcut pointing cleanly to `target_exe`.
-pub fn create_shortcut(lnk_path: &Path, target_exe: &Path, description: &str) -> bool {
-    if let Some(parent) = lnk_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let work_dir = target_exe
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .to_string_lossy()
-        .to_string();
-    let exe_str = target_exe.to_string_lossy().to_string();
-
-    unsafe {
-        let com_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let ok = (|| -> Option<()> {
-            let link: IShellLinkW =
-                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-            let exe_w = to_wide_null(&exe_str);
-            let dir_w = to_wide_null(&work_dir);
-            let desc_w = to_wide_null(description);
-
-            link.SetPath(PCWSTR(exe_w.as_ptr())).ok()?;
-            let _ = link.SetWorkingDirectory(PCWSTR(dir_w.as_ptr()));
-            let _ = link.SetDescription(PCWSTR(desc_w.as_ptr()));
-            let _ = link.SetIconLocation(PCWSTR(exe_w.as_ptr()), 0);
-
-            let persist: IPersistFile = link.cast().ok()?;
-            let lnk_w = to_wide_null(&lnk_path.to_string_lossy());
-            persist.Save(PCWSTR(lnk_w.as_ptr()), true).ok()?;
-            Some(())
-        })()
-        .is_some();
-
-        if com_init.is_ok() {
-            CoUninitialize();
-        }
-        ok
-    }
-}
-
 /// Resolves a Windows `.lnk` shortcut file to its target executable path using COM IShellLinkW.
 pub fn resolve_shortcut(lnk_path: &Path) -> Option<String> {
     unsafe {
@@ -1597,120 +1549,6 @@ pub fn set_autostart_for_exe(enabled: bool, exe: &Path) -> Result<(), String> {
     }
 }
 
-const UNINSTALL_PARENT_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
-const UNINSTALL_KEY_NAME: &str = "KeySwitch";
-
-unsafe fn reg_set_sz(hkey: HKEY, name: &str, value: &str) {
-    let name_w = to_wide_null(name);
-    let val_w = to_wide_null(value);
-    let bytes = std::slice::from_raw_parts(val_w.as_ptr() as *const u8, val_w.len() * 2);
-    let _ = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), 0, REG_SZ, Some(bytes));
-}
-
-unsafe fn reg_set_dword(hkey: HKEY, name: &str, value: u32) {
-    let name_w = to_wide_null(name);
-    let bytes = value.to_le_bytes();
-    let _ = RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), 0, REG_DWORD, Some(&bytes));
-}
-
-/// Ensures Windows "Installed Apps" (`HKCU\...\Uninstall`) contains ONLY ONE single `KeySwitch` entry,
-/// removing any duplicate version-suffixed keys and updating `DisplayVersion` & paths in-place!
-pub fn sync_single_windows_uninstall_entry(active_exe: &Path, version: &str) {
-    unsafe {
-        // 1. Clean up any duplicate KeySwitch* subkeys under HKCU Uninstall (keeping only exact "KeySwitch")
-        let parent_w = to_wide_null(UNINSTALL_PARENT_KEY);
-        let mut parent_hkey = HKEY::default();
-        if RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(parent_w.as_ptr()),
-            0,
-            KEY_READ | KEY_WRITE,
-            &mut parent_hkey,
-        )
-        .is_ok()
-        {
-            let mut stale_subkeys = Vec::new();
-            let mut idx = 0u32;
-            loop {
-                let mut name_buf = [0u16; 256];
-                let mut name_len = name_buf.len() as u32;
-                if RegEnumKeyExW(
-                    parent_hkey,
-                    idx,
-                    PWSTR(name_buf.as_mut_ptr()),
-                    &mut name_len,
-                    None,
-                    PWSTR::null(),
-                    None,
-                    None,
-                )
-                .is_err()
-                {
-                    break;
-                }
-                idx += 1;
-                let sub_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
-                if sub_name != UNINSTALL_KEY_NAME
-                    && sub_name.to_ascii_lowercase().starts_with("keyswitch")
-                {
-                    stale_subkeys.push(sub_name);
-                }
-            }
-            for stale in stale_subkeys {
-                let stale_w = to_wide_null(&stale);
-                let _ = RegDeleteKeyW(parent_hkey, PCWSTR(stale_w.as_ptr()));
-            }
-            let _ = RegCloseKey(parent_hkey);
-        }
-
-        // 2. Write/overwrite the single canonical `HKCU\...\Uninstall\KeySwitch` entry in-place
-        let full_subkey = format!("{}\\{}", UNINSTALL_PARENT_KEY, UNINSTALL_KEY_NAME);
-        let full_w = to_wide_null(&full_subkey);
-        let mut hkey = HKEY::default();
-        if RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(full_w.as_ptr()),
-            0,
-            PCWSTR::null(),
-            REG_OPEN_CREATE_OPTIONS(0),
-            KEY_WRITE,
-            None,
-            &mut hkey,
-            None,
-        )
-        .is_ok()
-        {
-            let exe_str = active_exe.to_string_lossy().to_string();
-            let install_dir = active_exe
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let uninstall_cmd = format!("\"{}\" --uninstall", exe_str);
-            let icon_ref = format!("{},0", exe_str);
-
-            reg_set_sz(hkey, "DisplayName", MAIN_WINDOW_TITLE);
-            reg_set_sz(hkey, "DisplayVersion", version);
-            reg_set_sz(hkey, "Publisher", "Hamoud Al-Jowlahi");
-            reg_set_sz(hkey, "DisplayIcon", &icon_ref);
-            reg_set_sz(hkey, "InstallLocation", &install_dir);
-            reg_set_sz(hkey, "UninstallString", &uninstall_cmd);
-            reg_set_sz(hkey, "QuietUninstallString", &uninstall_cmd);
-            reg_set_sz(
-                hkey,
-                "URLInfoAbout",
-                "https://github.com/HamoudAl-Jowlahi/KeySwitch",
-            );
-            reg_set_dword(hkey, "NoModify", 1);
-            reg_set_dword(hkey, "NoRepair", 1);
-            if let Ok(meta) = std::fs::metadata(active_exe) {
-                reg_set_dword(hkey, "EstimatedSize", (meta.len() / 1024) as u32);
-            }
-
-            let _ = RegCloseKey(hkey);
-        }
-    }
-}
-
 /// Finds any OTHER running KeySwitch processes (`pid != my_pid`) via active/hidden window titles
 /// and `%APPDATA%\KeySwitch\installation.json`, returning `Vec<(pid, Option<exe_path>)>`.
 pub fn find_other_running_keyswitch_processes() -> Vec<(u32, Option<String>)> {
@@ -1740,9 +1578,7 @@ pub fn find_other_running_keyswitch_processes() -> Vec<(u32, Option<String>)> {
     if rec.pid != 0 && rec.pid != my_pid && !found.iter().any(|(p, _)| *p == rec.pid) {
         if let Some(path) = get_process_exe_path(rec.pid) {
             let lower = path.to_ascii_lowercase();
-            if lower.contains("keyswitch")
-                || is_verified_keyswitch_exe(Path::new(&path))
-            {
+            if lower.contains("keyswitch") || is_verified_keyswitch_exe(Path::new(&path)) {
                 found.push((rec.pid, Some(path)));
             }
         }
@@ -1751,11 +1587,17 @@ pub fn find_other_running_keyswitch_processes() -> Vec<(u32, Option<String>)> {
     found
 }
 
-/// Cleanly closes and terminates older running KeySwitch instances via pure Win32 APIs (zero `taskkill.exe` spawns)
-/// and waits for their handles to exit so hooks, tray icon, mutex, and executable locks are released.
-pub fn stop_other_keyswitch_processes(procs: &[(u32, Option<String>)]) {
+/// Requests an older running KeySwitch instance to exit cooperatively via `SHUTDOWN_EVENT_NAME` + `WM_CLOSE`,
+/// waiting up to 3 seconds for the single-instance mutex to be released cleanly.
+pub fn request_cooperative_shutdown_of_older_instance() {
     let my_pid = std::process::id();
     unsafe {
+        let quit_w = to_wide_null(SHUTDOWN_EVENT_NAME);
+        if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(quit_w.as_ptr())) {
+            let _ = SetEvent(ev);
+            let _ = CloseHandle(ev);
+        }
+
         for title in [
             MAIN_WINDOW_TITLE,
             LEGACY_MAIN_WINDOW_TITLE,
@@ -1772,22 +1614,13 @@ pub fn stop_other_keyswitch_processes(procs: &[(u32, Option<String>)]) {
                 }
             }
         }
+    }
 
-        let access = PROCESS_ACCESS_RIGHTS(PROCESS_TERMINATE.0 | 0x0010_0000);
-        for &(pid, _) in procs {
-            if pid == 0 || pid == my_pid {
-                continue;
-            }
-            if let Ok(h) = OpenProcess(access, false, pid) {
-                let _ = TerminateProcess(h, 0);
-                let _ = WaitForSingleObject(h, 2500);
-                let _ = CloseHandle(h);
-            } else if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-                let _ = TerminateProcess(h, 0);
-                let _ = CloseHandle(h);
-                std::thread::sleep(std::time::Duration::from_millis(350));
-            }
+    for _ in 0..20 {
+        if !is_single_instance_mutex_held() {
+            break;
         }
+        std::thread::sleep(std::time::Duration::from_millis(150));
     }
 }
 
@@ -1804,18 +1637,6 @@ pub fn is_single_instance_mutex_held() -> bool {
     }
 }
 
-/// Returns the single canonical per-user installation path (`%LOCALAPPDATA%\Programs\KeySwitch\KeySwitch.exe`),
-/// matching modern Windows single-instance desktop apps like VS Code.
-pub fn canonical_install_exe_path() -> Option<PathBuf> {
-    let local_app = std::env::var_os("LOCALAPPDATA").or_else(|| dirs::data_local_dir().map(|p| p.into_os_string()))?;
-    Some(
-        PathBuf::from(local_app)
-            .join("Programs")
-            .join("KeySwitch")
-            .join("KeySwitch.exe"),
-    )
-}
-
 pub fn start_menu_shortcut_path() -> Option<PathBuf> {
     let app_data = std::env::var_os("APPDATA")?;
     Some(
@@ -1826,10 +1647,6 @@ pub fn start_menu_shortcut_path() -> Option<PathBuf> {
             .join("Programs")
             .join("KeySwitch.lnk"),
     )
-}
-
-pub fn desktop_dir_path() -> Option<PathBuf> {
-    dirs::desktop_dir().or_else(|| std::env::var_os("USERPROFILE").map(|u| PathBuf::from(u).join("Desktop")))
 }
 
 pub fn same_file_path(a: &Path, b: &Path) -> bool {
@@ -1858,17 +1675,16 @@ pub fn is_dev_project_build_path(exe_path: &Path) -> bool {
 pub enum StartupInstanceDecision {
     /// Same (or newer) version is already running; its window was restored to the foreground -> exit cleanly.
     ExitActivatedExisting,
-    /// Installed/upgraded into canonical `%LOCALAPPDATA%\Programs\KeySwitch\KeySwitch.exe` and spawned it -> exit installer copy.
-    ExitRelocatedToCanonical,
-    /// Proceed as the single active KeySwitch instance on the system (carries any stopped old `.exe` paths for cleanup).
+    /// Upgraded the user's existing installed `KeySwitch.exe` in-place and launched it -> exit temporary downloaded copy.
+    ExitUpgradedExistingPath,
+    /// Proceed as the single active KeySwitch instance on the system.
     ContinueAsPrimary { stopped_old_paths: Vec<PathBuf> },
 }
 
-/// Coordinates single-instance activation vs. version upgrade & canonical installation:
+/// Coordinates single-instance activation vs. clean in-place version upgrade:
 /// - Opening the **same version** while KeySwitch is already running restores the existing window instead of killing it.
-/// - Opening an **updated/newer version** automatically stops the old running version, replaces the canonical
-///   system executable (`%LOCALAPPDATA%\Programs\KeySwitch\KeySwitch.exe`), and schedules removal of old `.exe` copies
-///   so ONLY the new version remains on the system!
+/// - Opening a **newer version** cooperatively shuts down the old running version, upgrades the user's previous
+///   installed `KeySwitch.exe` path in-place, and cleans up duplicate old copies so ONLY the new version stays!
 pub fn reconcile_version_and_single_instance(
     just_updated_ver: Option<&str>,
     just_installed_from: Option<&str>,
@@ -1889,7 +1705,6 @@ pub fn reconcile_version_and_single_instance(
     let mut stopped_old_paths: Vec<PathBuf> = Vec::new();
 
     if mutex_held || !running_procs.is_empty() {
-        // Determine the version of the currently running KeySwitch process
         let running_ver = running_procs
             .iter()
             .find_map(|(_, p)| p.as_deref())
@@ -1911,78 +1726,64 @@ pub fn reconcile_version_and_single_instance(
         };
 
         if !is_explicit_handoff && !this_is_newer {
-            // Same (or newer) version is already running -> wake its window and exit!
             activate_existing_keyswitch_instance();
             return StartupInstanceDecision::ExitActivatedExisting;
         }
 
-        // Newer version launched! Stop the older running process cleanly before upgrading on disk.
         for (_, p_opt) in &running_procs {
             if let Some(p_str) = p_opt {
                 stopped_old_paths.push(PathBuf::from(p_str));
             }
         }
-        stop_other_keyswitch_processes(&running_procs);
+        request_cooperative_shutdown_of_older_instance();
     }
 
-    // Relocate standalone user downloads/desktop copies into the single canonical system location
-    // `%LOCALAPPDATA%\Programs\KeySwitch\KeySwitch.exe` so multiple `.exe` versions never accumulate!
-    if let Some(canonical_exe) = canonical_install_exe_path() {
-        let is_dev_build = is_dev_project_build_path(&cur_exe);
-        let already_canonical = same_file_path(&cur_exe, &canonical_exe);
+    // If the user previously had KeySwitch at an existing permanent path (recorded in installation.json or Start Menu)
+    // and just opened a newly downloaded `KeySwitch.exe` / `KeySwitch (1).exe`, upgrade their existing path in-place!
+    if !no_relocate && !is_dev_project_build_path(&cur_exe) {
+        let prev_target_opt = if !install_rec.exe_path.is_empty() {
+            Some(PathBuf::from(&install_rec.exe_path))
+        } else {
+            start_menu_shortcut_path()
+                .filter(|lnk| lnk.is_file())
+                .and_then(|lnk| resolve_shortcut(&lnk))
+                .map(PathBuf::from)
+        };
 
-        if !is_dev_build && !already_canonical && !no_relocate {
-            // Guard against accidentally overwriting a newer installed canonical version with an older file
-            let canonical_is_strictly_newer = canonical_exe.is_file()
-                && get_exe_version_field(&canonical_exe.to_string_lossy(), "ProductVersion")
-                    .map_or(false, |cv| {
-                        crate::updater::is_newer_version(crate::updater::APP_VERSION, &cv)
+        if let Some(prev_exe) = prev_target_opt {
+            if prev_exe.is_file()
+                && !same_file_path(&cur_exe, &prev_exe)
+                && is_verified_keyswitch_exe(&prev_exe)
+            {
+                let prev_is_newer = get_exe_version_field(&prev_exe.to_string_lossy(), "ProductVersion")
+                    .map_or(false, |pv| {
+                        crate::updater::is_newer_version(crate::updater::APP_VERSION, &pv)
                     });
 
-            if canonical_is_strictly_newer {
-                let _ = Command::new(&canonical_exe)
-                    .arg("--no-relocate")
-                    .arg("--just-installed-from")
-                    .arg(&cur_exe)
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
-                return StartupInstanceDecision::ExitRelocatedToCanonical;
-            }
-
-            if let Some(parent) = canonical_exe.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-
-            let mut copied_ok = false;
-            for _ in 0..12 {
-                if std::fs::copy(&cur_exe, &canonical_exe).is_ok() {
-                    copied_ok = true;
-                    break;
+                if prev_is_newer {
+                    let _ = Command::new(&prev_exe)
+                        .arg("--no-relocate")
+                        .arg("--just-installed-from")
+                        .arg(&cur_exe)
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn();
+                    return StartupInstanceDecision::ExitUpgradedExistingPath;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
 
-            if copied_ok {
-                // If user launched directly from Desktop\KeySwitch.exe, leave a clean Desktop\KeySwitch.lnk shortcut
-                if let Some(desk) = desktop_dir_path() {
-                    if cur_exe.parent().map_or(false, |p| same_file_path(p, &desk)) {
-                        let _ = create_shortcut(
-                            &desk.join("KeySwitch.lnk"),
-                            &canonical_exe,
-                            MAIN_WINDOW_TITLE,
-                        );
+                for _ in 0..10 {
+                    if std::fs::copy(&cur_exe, &prev_exe).is_ok() {
+                        let _ = Command::new(&prev_exe)
+                            .arg("--no-relocate")
+                            .arg("--just-installed-from")
+                            .arg(&cur_exe)
+                            .arg("--just-updated")
+                            .arg(crate::updater::APP_VERSION)
+                            .creation_flags(CREATE_NO_WINDOW)
+                            .spawn();
+                        return StartupInstanceDecision::ExitUpgradedExistingPath;
                     }
+                    std::thread::sleep(std::time::Duration::from_millis(200));
                 }
-
-                let _ = Command::new(&canonical_exe)
-                    .arg("--no-relocate")
-                    .arg("--just-installed-from")
-                    .arg(&cur_exe)
-                    .arg("--just-updated")
-                    .arg(crate::updater::APP_VERSION)
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
-                return StartupInstanceDecision::ExitRelocatedToCanonical;
             }
         }
     }
@@ -1990,12 +1791,8 @@ pub fn reconcile_version_and_single_instance(
     StartupInstanceDecision::ContinueAsPrimary { stopped_old_paths }
 }
 
-/// Runs in the background right after primary startup to:
-/// 1. Sync `%LOCALAPPDATA%\Programs\KeySwitch\KeySwitch.exe` (even when launched from the dev repo),
-/// 2. Remove ALL outdated/duplicate `KeySwitch*.exe` files (`KeySwitch.old_ver.exe`, downloaded installer source,
-///    old shortcut targets, old `Desktop\KeySwitch.exe` — replacing old Desktop `.exe` with a clean `.lnk` shortcut),
-/// 3. Point Start Menu shortcut, Windows Startup task (if enabled), and the single Windows `Uninstall\KeySwitch`
-///    registry entry exclusively to the active new version.
+/// Cleans up any leftover `.old_ver.exe` / `.update.tmp` and verified duplicate old `KeySwitch*.exe` copies
+/// after an in-place upgrade, updates Windows Startup path if enabled, and records the active version.
 pub fn spawn_post_startup_cleanup_and_system_sync(
     just_installed_from: Option<String>,
     stopped_old_paths: Vec<PathBuf>,
@@ -2006,25 +1803,6 @@ pub fn spawn_post_startup_cleanup_and_system_sync(
         };
 
         let mut prev_rec = crate::config::load_installation_record();
-        let canonical_opt = canonical_install_exe_path();
-        let is_dev = is_dev_project_build_path(&cur_exe);
-
-        // If running from dev repo (`E:\Projects\keySwitch\KeySwitch.exe`), keep canonical copy updated too
-        let mut system_target_exe = cur_exe.clone();
-        if let Some(ref canonical_exe) = canonical_opt {
-            if is_dev && !same_file_path(&cur_exe, canonical_exe) {
-                if let Some(parent) = canonical_exe.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                if std::fs::copy(&cur_exe, canonical_exe).is_ok() {
-                    system_target_exe = canonical_exe.clone();
-                }
-            } else if same_file_path(&cur_exe, canonical_exe) {
-                system_target_exe = canonical_exe.clone();
-            }
-        }
-
-        // Gather all candidate old `.exe` files from previous installs, shortcuts, Desktop, and installer source
         let mut stale_candidates: Vec<PathBuf> = Vec::new();
         if let Some(src) = just_installed_from {
             stale_candidates.push(PathBuf::from(src));
@@ -2038,64 +1816,27 @@ pub fn spawn_post_startup_cleanup_and_system_sync(
                 stale_candidates.push(PathBuf::from(kp));
             }
         }
-        if let Some(sm_lnk) = start_menu_shortcut_path() {
-            if sm_lnk.is_file() {
-                if let Some(old_target) = resolve_shortcut(&sm_lnk) {
-                    stale_candidates.push(PathBuf::from(old_target));
-                }
-            }
-        }
-        if let Some(desk) = desktop_dir_path() {
-            let desk_exe = desk.join("KeySwitch.exe");
-            if desk_exe.is_file() {
-                stale_candidates.push(desk_exe);
-            }
-            let desk_lnk = desk.join("KeySwitch.lnk");
-            if desk_lnk.is_file() {
-                if let Some(old_target) = resolve_shortcut(&desk_lnk) {
-                    stale_candidates.push(PathBuf::from(old_target));
-                }
-            }
-        }
 
-        // Retry loop (up to ~4s) to delete leftover `.old_ver.exe` / `.update.tmp` and verified old `KeySwitch*.exe` copies
-        let desktop_opt = desktop_dir_path();
-        let mut had_desktop_icon = desktop_opt
-            .as_ref()
-            .map_or(false, |d| d.join("KeySwitch.lnk").is_file());
-
-        for _attempt in 0..12 {
-            // 1. Leftover self-updater temp files next to cur_exe & system_target_exe
-            for base_exe in [&cur_exe, &system_target_exe] {
-                if let Some(parent) = base_exe.parent() {
-                    for tmp_name in ["KeySwitch.old_ver.exe", "KeySwitch.update.tmp"] {
-                        let p = parent.join(tmp_name);
-                        if p.exists() {
-                            let _ = std::fs::remove_file(&p);
-                        }
+        for _attempt in 0..10 {
+            if let Some(parent) = cur_exe.parent() {
+                for tmp_name in ["KeySwitch.old_ver.exe", "KeySwitch.update.tmp"] {
+                    let p = parent.join(tmp_name);
+                    if p.exists() {
+                        let _ = std::fs::remove_file(&p);
                     }
                 }
             }
 
-            // 2. Stale old `KeySwitch*.exe` copies outside canonical & dev repo
             let mut any_remaining = false;
             for cand in &stale_candidates {
                 if !cand.exists() {
                     continue;
                 }
-                if same_file_path(cand, &cur_exe)
-                    || same_file_path(cand, &system_target_exe)
-                    || is_dev_project_build_path(cand)
-                {
+                if same_file_path(cand, &cur_exe) || is_dev_project_build_path(cand) {
                     continue;
                 }
                 if !is_verified_keyswitch_exe(cand) {
                     continue;
-                }
-                if let Some(ref desk) = desktop_opt {
-                    if cand.parent().map_or(false, |p| same_file_path(p, desk)) {
-                        had_desktop_icon = true;
-                    }
                 }
                 if std::fs::remove_file(cand).is_err() {
                     any_remaining = true;
@@ -2108,96 +1849,20 @@ pub fn spawn_post_startup_cleanup_and_system_sync(
             std::thread::sleep(std::time::Duration::from_millis(350));
         }
 
-        // Update Start Menu shortcut (& Desktop shortcut if user had a Desktop copy/shortcut) to the single new binary
-        if let Some(sm_lnk) = start_menu_shortcut_path() {
-            let _ = create_shortcut(&sm_lnk, &system_target_exe, MAIN_WINDOW_TITLE);
-        }
-        if had_desktop_icon {
-            if let Some(desk) = desktop_opt {
-                let _ = create_shortcut(
-                    &desk.join("KeySwitch.lnk"),
-                    &system_target_exe,
-                    MAIN_WINDOW_TITLE,
-                );
-            }
+        if is_autostart_enabled()
+            && !prev_rec.exe_path.is_empty()
+            && !same_file_path(&PathBuf::from(&prev_rec.exe_path), &cur_exe)
+        {
+            let _ = set_autostart_for_exe(true, &cur_exe);
         }
 
-        // If Windows Startup is enabled, ensure the Scheduled Task points to the latest canonical executable
-        if is_autostart_enabled() && !same_file_path(&PathBuf::from(&prev_rec.exe_path), &system_target_exe) {
-            let _ = set_autostart_for_exe(true, &system_target_exe);
-        }
-
-        // Update single Windows "Installed Apps" Uninstall entry in-place (never duplicate entries!)
-        sync_single_windows_uninstall_entry(&system_target_exe, crate::updater::APP_VERSION);
-
-        // Persist updated InstallationRecord
         let cur_str = cur_exe.to_string_lossy().to_string();
-        let sys_str = system_target_exe.to_string_lossy().to_string();
-        let mut known = Vec::new();
-        known.push(sys_str.clone());
-        if !same_file_path(&cur_exe, &system_target_exe) {
-            known.push(cur_str);
-        }
         prev_rec.version = crate::updater::APP_VERSION.to_string();
-        prev_rec.exe_path = sys_str;
+        prev_rec.exe_path = cur_str.clone();
         prev_rec.pid = std::process::id();
-        prev_rec.known_paths = known;
+        prev_rec.known_paths = vec![cur_str];
         crate::config::save_installation_record(&prev_rec);
     });
-}
-
-/// Performs a complete uninstallation when invoked via Windows "Installed Apps" (`KeySwitch.exe --uninstall`).
-pub fn perform_full_uninstall() {
-    let running = find_other_running_keyswitch_processes();
-    stop_other_keyswitch_processes(&running);
-
-    let _ = set_autostart(false);
-
-    if let Some(sm_lnk) = start_menu_shortcut_path() {
-        let _ = std::fs::remove_file(sm_lnk);
-    }
-    if let Some(desk) = desktop_dir_path() {
-        let _ = std::fs::remove_file(desk.join("KeySwitch.lnk"));
-    }
-
-    unsafe {
-        let parent_w = to_wide_null(UNINSTALL_PARENT_KEY);
-        let mut parent_hkey = HKEY::default();
-        if RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(parent_w.as_ptr()),
-            0,
-            KEY_WRITE,
-            &mut parent_hkey,
-        )
-        .is_ok()
-        {
-            let key_w = to_wide_null(UNINSTALL_KEY_NAME);
-            let _ = RegDeleteKeyW(parent_hkey, PCWSTR(key_w.as_ptr()));
-            let _ = RegCloseKey(parent_hkey);
-        }
-    }
-
-    if let Ok(cur_exe) = std::env::current_exe() {
-        if !is_dev_project_build_path(&cur_exe) {
-            let script_path = std::env::temp_dir().join("keyswitch_uninstall_cleanup.cmd");
-            let dir_str = cur_exe
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let script = format!(
-                "@echo off\r\ntimeout /t 1 /nobreak >nul\r\ndel /F /Q \"{}\" >nul 2>&1\r\nrmdir \"{}\" >nul 2>&1\r\ndel \"%~f0\"\r\n",
-                cur_exe.to_string_lossy(),
-                dir_str
-            );
-            if std::fs::write(&script_path, script).is_ok() {
-                let _ = Command::new("cmd")
-                    .args(["/C", &script_path.to_string_lossy()])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -2287,6 +1952,5 @@ mod tests {
         assert!(!is_dev_project_build_path(Path::new(
             "C:\\Users\\Test\\Downloads\\KeySwitch (1).exe"
         )));
-        assert!(canonical_install_exe_path().is_some());
     }
 }

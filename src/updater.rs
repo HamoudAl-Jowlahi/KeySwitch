@@ -414,37 +414,19 @@ pub fn download_and_install_update(
             f.sync_all().map_err(|e| e.to_string())?;
         }
 
-        // Primary fast path: Atomic NTFS in-place rename of running executable + immediate elevated restart!
-        if fs::rename(&cur_exe, &old_path).is_ok() {
-            if let Err(e) = fs::rename(&tmp_path, &cur_exe) {
-                // Roll back cleanly if moving tmp -> cur_exe ever failed
-                let _ = fs::rename(&old_path, &cur_exe);
-                return Err(format!("تعذّر استبدال الملف التنفيذي: {}", e));
-            }
+        // Atomic NTFS in-place rename of running executable + immediate restart!
+        fs::rename(&cur_exe, &old_path)
+            .map_err(|e| format!("تعذّر تحضير الملف التنفيذي للتحديث: {}", e))?;
 
-            let _ = Command::new(&cur_exe)
-                .arg("--no-relocate")
-                .arg("--just-updated")
-                .arg(&update.latest_version)
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn();
-
-            thread::sleep(Duration::from_millis(120));
-            std::process::exit(0);
+        if let Err(e) = fs::rename(&tmp_path, &cur_exe) {
+            let _ = fs::rename(&old_path, &cur_exe);
+            return Err(format!("تعذّر استبدال الملف التنفيذي: {}", e));
         }
 
-        // Fallback path (e.g. FAT32/exFAT external drive): helper script in %TEMP% waits 1s, swaps, and relaunches
-        let script_path = std::env::temp_dir().join("keyswitch_apply_update.cmd");
-        let script = format!(
-            "@echo off\r\ntimeout /t 1 /nobreak >nul\r\nmove /Y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\" --no-relocate --just-updated {}\r\ndel \"%~f0\"\r\n",
-            tmp_path.to_string_lossy(),
-            cur_exe.to_string_lossy(),
-            cur_exe.to_string_lossy(),
-            update.latest_version
-        );
-        fs::write(&script_path, script).map_err(|e| e.to_string())?;
-        let _ = Command::new("cmd")
-            .args(["/C", &script_path.to_string_lossy()])
+        let _ = Command::new(&cur_exe)
+            .arg("--no-relocate")
+            .arg("--just-updated")
+            .arg(&update.latest_version)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
 
