@@ -1946,9 +1946,8 @@ mod tests {
             Path::new("C:\\Users\\Test\\Programs\\KeySwitch\\KeySwitch.exe"),
             Path::new("c:/users/test/programs/keyswitch/keyswitch.exe")
         ));
-        assert!(is_dev_project_build_path(Path::new(
-            "E:\\Projects\\keySwitch\\KeySwitch.exe"
-        )));
+        let repo_exe = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("KeySwitch.exe");
+        assert!(is_dev_project_build_path(&repo_exe));
         assert!(!is_dev_project_build_path(Path::new(
             "C:\\Users\\Test\\Downloads\\KeySwitch (1).exe"
         )));
