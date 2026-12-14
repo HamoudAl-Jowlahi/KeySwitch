@@ -50,7 +50,21 @@ const I18N = {
       n > 0
         ? `تعلّمت ${n} كلمة مخصّصة من أسلوب كتابتك ونقرات Shift`
         : "تتأقلم تلقائياً مع أسلوبك عند إلغاء التصحيح أو نقر Shift",
-    clearMemoryBtn: "مسح الذاكرة",
+    clearMemoryBtn: "مسح الكل",
+    manageMemoryBtn: "إدارة الكلمات",
+    memoryModalTitle: "🧠 إدارة الذاكرة الذكية",
+    memoryAddPlaceholder: "أضف كلمة جديدة لن يصحّحها النظام أبداً...",
+    memorySearchPlaceholder: "ابحث داخل الكلمات المحفوظة...",
+    memoryScriptAuto: "تلقائي",
+    memoryAddBtn: "إضافة",
+    doneBtn: "تم",
+    memoryEmpty: "لا توجد كلمات محفوظة في الذاكرة الذكية بعد.",
+    memoryNoMatches: "لا توجد كلمات مطابقة للبحث.",
+    memoryWordAdded: (w) => `تمت إضافة "${w}" إلى الذاكرة الذكية ✓`,
+    memoryWordUpdated: (w) => `تم تعديل الكلمة إلى "${w}" ✓`,
+    memoryWordDeleted: (w) => `تم حذف "${w}" من الذاكرة`,
+    memoryStatusLocked: "مثبّتة 🔒",
+    memoryStatusLearning: "قيد التعلّم",
     memoryClearedToast: "تم مسح الكلمات المحفوظة في الذاكرة الذكية",
     settingUpdates: "التحديثات التلقائية",
     settingUpdatesDesc: "يفحص إصدارات GitHub تلقائياً فور الاتصال بالإنترنت",
@@ -127,7 +141,21 @@ const I18N = {
       n > 0
         ? `Learned ${n} custom words from your style & Shift pins`
         : "Adapts automatically when you dismiss alerts or tap Shift",
-    clearMemoryBtn: "Clear Memory",
+    clearMemoryBtn: "Clear All",
+    manageMemoryBtn: "Manage Words",
+    memoryModalTitle: "🧠 Manage Smart Memory",
+    memoryAddPlaceholder: "Add a new word KeySwitch will never auto-correct...",
+    memorySearchPlaceholder: "Search saved words...",
+    memoryScriptAuto: "Auto",
+    memoryAddBtn: "Add",
+    doneBtn: "Done",
+    memoryEmpty: "No saved words in Smart Memory yet.",
+    memoryNoMatches: "No matching words found.",
+    memoryWordAdded: (w) => `Added "${w}" to Smart Memory ✓`,
+    memoryWordUpdated: (w) => `Updated word to "${w}" ✓`,
+    memoryWordDeleted: (w) => `Deleted "${w}" from Smart Memory`,
+    memoryStatusLocked: "Pinned 🔒",
+    memoryStatusLearning: "Learning",
     memoryClearedToast: "Cleared learned words from Smart Memory",
     settingUpdates: "Automatic Updates",
     settingUpdatesDesc: "Automatically checks GitHub Releases when internet is available",
@@ -173,7 +201,11 @@ let state = {
   search: "",
   activeWindow: null,
   smartMemoryCount: 0,
-  appVersion: "1.1.2",
+  smartMemoryEntries: [],
+  memorySearch: "",
+  memoryFilter: "all",
+  memoryEditingKey: null,
+  appVersion: "1.1.3",
   availableUpdate: null,
   isUpdating: false,
 };
@@ -658,10 +690,246 @@ document.getElementById("smartAlertToggle").addEventListener("change", (e) => {
 });
 
 document.getElementById("smartAlertBanner").addEventListener("click", (e) => {
-  if (e.target.closest(".smart-alert-switch")) return;
+  if (e.target.closest(".smart-alert-switch") || e.target.closest(".smart-memory-pill")) return;
   const toggle = document.getElementById("smartAlertToggle");
   toggle.checked = !toggle.checked;
   setSmartAlertMode(toggle.checked);
+});
+
+function syncSmartMemoryEntries(entries) {
+  state.smartMemoryEntries = Array.isArray(entries) ? entries : [];
+  state.smartMemoryCount = state.smartMemoryEntries.filter((e) => e.locked).length;
+  renderSmartMemoryUI();
+  renderMemoryModalList();
+}
+
+async function openSmartMemoryModal() {
+  document.getElementById("settingsModal").hidden = true;
+  document.getElementById("smartMemoryModal").hidden = false;
+  state.memoryEditingKey = null;
+  try {
+    const entries = await invoke("get_smart_memory_entries");
+    syncSmartMemoryEntries(entries);
+  } catch (err) {
+    showToast(`Error: ${err}`);
+  }
+  document.getElementById("memoryAddInput").focus();
+}
+
+function renderMemoryModalList() {
+  const listEl = document.getElementById("memoryWordsList");
+  const countEl = document.getElementById("memoryModalCount");
+  if (!listEl) return;
+
+  const all = state.smartMemoryEntries || [];
+  if (countEl) countEl.textContent = all.length;
+
+  const q = (state.memorySearch || "").trim().toLowerCase();
+  const filtered = all.filter((item) => {
+    if (state.memoryFilter !== "all" && item.script !== state.memoryFilter) return false;
+    if (q && !item.word.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  listEl.innerHTML = "";
+  if (all.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "memory-empty";
+    empty.textContent = t("memoryEmpty");
+    listEl.appendChild(empty);
+    return;
+  }
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "memory-empty";
+    empty.textContent = t("memoryNoMatches");
+    listEl.appendChild(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  filtered.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "memory-item-row";
+
+    if (state.memoryEditingKey === item.key) {
+      const editInput = document.createElement("input");
+      editInput.type = "text";
+      editInput.className = "memory-edit-input";
+      editInput.value = item.word;
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "memory-action-btn save";
+      saveBtn.textContent = "✓";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "memory-action-btn";
+      cancelBtn.textContent = "✕";
+
+      const commitEdit = async () => {
+        const nextWord = editInput.value.trim();
+        if (!nextWord) return;
+        try {
+          const entries = await invoke("update_smart_memory_word", {
+            oldKey: item.key,
+            newWord: nextWord,
+            script: null,
+          });
+          state.memoryEditingKey = null;
+          syncSmartMemoryEntries(entries);
+          showToast(t("memoryWordUpdated")(nextWord));
+        } catch (err) {
+          showToast(`${err}`);
+        }
+      };
+
+      saveBtn.addEventListener("click", commitEdit);
+      cancelBtn.addEventListener("click", () => {
+        state.memoryEditingKey = null;
+        renderMemoryModalList();
+      });
+      editInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") commitEdit();
+        if (ev.key === "Escape") {
+          state.memoryEditingKey = null;
+          renderMemoryModalList();
+        }
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "memory-item-actions";
+      actions.appendChild(saveBtn);
+      actions.appendChild(cancelBtn);
+
+      row.appendChild(editInput);
+      row.appendChild(actions);
+      setTimeout(() => editInput.focus(), 0);
+    } else {
+      const main = document.createElement("div");
+      main.className = "memory-item-main";
+
+      const wordEl = document.createElement("span");
+      wordEl.className = "memory-word-text";
+      wordEl.textContent = item.word;
+
+      const langEl = document.createElement("span");
+      langEl.className = `memory-lang-tag ${item.script === "ar" ? "ar" : "en"}`;
+      langEl.textContent = item.script === "ar" ? "عربي" : "EN";
+
+      const statusEl = document.createElement("span");
+      statusEl.className = "memory-status-tag";
+      statusEl.textContent = item.locked
+        ? t("memoryStatusLocked")
+        : `${t("memoryStatusLearning")} (${item.confidence}%)`;
+
+      main.appendChild(wordEl);
+      main.appendChild(langEl);
+      main.appendChild(statusEl);
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "memory-action-btn";
+      editBtn.textContent = "✏️";
+      editBtn.title = "تعديل";
+      editBtn.addEventListener("click", () => {
+        state.memoryEditingKey = item.key;
+        renderMemoryModalList();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "memory-action-btn delete";
+      delBtn.textContent = "🗑️";
+      delBtn.title = "حذف";
+      delBtn.addEventListener("click", async () => {
+        try {
+          const entries = await invoke("delete_smart_memory_word", {
+            key: item.key,
+          });
+          syncSmartMemoryEntries(entries);
+          showToast(t("memoryWordDeleted")(item.word));
+        } catch (err) {
+          showToast(`Error: ${err}`);
+        }
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "memory-item-actions";
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+
+      row.appendChild(main);
+      row.appendChild(actions);
+    }
+
+    frag.appendChild(row);
+  });
+  listEl.appendChild(frag);
+}
+
+async function handleAddMemoryWord() {
+  const input = document.getElementById("memoryAddInput");
+  const scriptSel = document.getElementById("memoryAddScript");
+  const raw = input.value.trim();
+  if (!raw) return;
+  const scriptVal = scriptSel.value === "auto" ? null : scriptSel.value;
+  try {
+    const entries = await invoke("add_smart_memory_word", {
+      word: raw,
+      script: scriptVal,
+    });
+    input.value = "";
+    syncSmartMemoryEntries(entries);
+    showToast(t("memoryWordAdded")(raw));
+  } catch (err) {
+    showToast(`${err}`);
+  }
+}
+
+document.getElementById("smartMemoryPill").addEventListener("click", (e) => {
+  e.stopPropagation();
+  openSmartMemoryModal();
+});
+document.getElementById("manageSmartMemoryBtn").addEventListener("click", openSmartMemoryModal);
+document.getElementById("closeMemoryModalBtn").addEventListener("click", () => {
+  document.getElementById("smartMemoryModal").hidden = true;
+});
+document.getElementById("memoryDoneBtn").addEventListener("click", () => {
+  document.getElementById("smartMemoryModal").hidden = true;
+});
+document.getElementById("smartMemoryModal").addEventListener("click", (e) => {
+  if (e.target.id === "smartMemoryModal") {
+    document.getElementById("smartMemoryModal").hidden = true;
+  }
+});
+document.getElementById("memoryAddBtn").addEventListener("click", handleAddMemoryWord);
+document.getElementById("memoryAddInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleAddMemoryWord();
+});
+document.getElementById("memorySearchInput").addEventListener("input", (e) => {
+  state.memorySearch = e.target.value;
+  renderMemoryModalList();
+});
+document.querySelectorAll("[data-mem-filter]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document
+      .querySelectorAll("[data-mem-filter]")
+      .forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.memoryFilter = btn.getAttribute("data-mem-filter");
+    renderMemoryModalList();
+  });
+});
+document.getElementById("memoryClearAllBtn").addEventListener("click", async () => {
+  try {
+    await invoke("clear_smart_memory");
+    syncSmartMemoryEntries([]);
+    showToast(t("memoryClearedToast"));
+  } catch (err) {
+    showToast(`Error: ${err}`);
+  }
 });
 
 document.getElementById("globalAiBtn").addEventListener("click", async () => {

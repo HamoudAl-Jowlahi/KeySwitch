@@ -171,3 +171,13 @@ pub struct SmartMemorySavedPayload {
     pub word: String,
     pub auto_learned: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartMemoryItemPayload {
+    pub key: String,
+    pub word: String,
+    pub script: String,
+    pub dismiss_count: u32,
+    pub confidence: u8,
+    pub locked: bool,
+}

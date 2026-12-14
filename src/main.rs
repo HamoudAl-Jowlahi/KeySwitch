@@ -13,7 +13,8 @@ mod win32;
 
 use config::SharedState;
 use models::{
-    AppEntry, AppRule, AppSettings, InitialStatePayload, KeyboardLayoutInfo, UpdateInfoPayload,
+    AppEntry, AppRule, AppSettings, InitialStatePayload, KeyboardLayoutInfo,
+    SmartMemoryItemPayload, UpdateInfoPayload,
 };
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -151,6 +152,50 @@ fn clear_smart_memory(state: State<'_, Arc<SharedState>>) -> Result<usize, Strin
     cfg.smart_memory.clear();
     config::save_config(&cfg)?;
     Ok(0)
+}
+
+#[tauri::command]
+fn get_smart_memory_entries(
+    state: State<'_, Arc<SharedState>>,
+) -> Result<Vec<SmartMemoryItemPayload>, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(smart_memory::list_entries(&cfg))
+}
+
+#[tauri::command]
+fn add_smart_memory_word(
+    state: State<'_, Arc<SharedState>>,
+    word: String,
+    script: Option<String>,
+) -> Result<Vec<SmartMemoryItemPayload>, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    smart_memory::add_manual_word(&mut cfg, &word, script.as_deref())?;
+    config::save_config(&cfg)?;
+    Ok(smart_memory::list_entries(&cfg))
+}
+
+#[tauri::command]
+fn update_smart_memory_word(
+    state: State<'_, Arc<SharedState>>,
+    old_key: String,
+    new_word: String,
+    script: Option<String>,
+) -> Result<Vec<SmartMemoryItemPayload>, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    smart_memory::update_word(&mut cfg, &old_key, &new_word, script.as_deref())?;
+    config::save_config(&cfg)?;
+    Ok(smart_memory::list_entries(&cfg))
+}
+
+#[tauri::command]
+fn delete_smart_memory_word(
+    state: State<'_, Arc<SharedState>>,
+    key: String,
+) -> Result<Vec<SmartMemoryItemPayload>, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    smart_memory::delete_word(&mut cfg, &key);
+    config::save_config(&cfg)?;
+    Ok(smart_memory::list_entries(&cfg))
 }
 
 #[tauri::command]
@@ -306,6 +351,10 @@ fn main() {
             add_custom_app,
             update_settings,
             clear_smart_memory,
+            get_smart_memory_entries,
+            add_smart_memory_word,
+            update_smart_memory_word,
+            delete_smart_memory_word,
             check_for_updates,
             install_update,
         ])

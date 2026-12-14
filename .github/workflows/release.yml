@@ -9,7 +9,7 @@ on:
       tag:
         description: "Release tag to build and publish (e.g. v1.1.2)"
         required: true
-        default: "v1.1.2"
+        default: "v1.1.3"
 
 permissions:
   contents: write
@@ -80,17 +80,14 @@ jobs:
           $noteLines = @(
             "### 🚀 ما الجديد في KeySwitch $tag",
             "",
-            "- **مثبّت رسمي موحّد للنظام (NSIS Per-User Setup) + استبدال تلقائي للنسخ القديمة:** عند تثبيت أو فتح إصدار محدّث، يقوم النظام تلقائياً بإغلاق النسخة السابقة واستبدالها في مسار واحد موحّد دون تراكم أو تكرار نسخ قديمة.",
-            "- **إصلاح الإغلاق المفاجئ عند الفتح المتكرر (Win32 Single-Instance Mutex):** عند فتح التطبيق وهو يعمل في الخلفية (System Tray)، يتم إظهار النافذة الموجودة ورفعها للمقدمة فوراً بدلاً من إغلاق النسخة الشغّالة أو تعارض WebView2.",
-            "- **إقلاع أسرع وأنظف بدون أوامر نظام فرعية:** إزالة استدعاءات ``taskkill`` و ``schtasks`` والملفات الدفعية المؤقتة عند بدء التشغيل لتقليل الإنذارات الاستدلالية الكاذبة.",
-            "- **تحسين موثوقية الإقلاع:** إظهار لوحة التحكم دائماً عند الفتح اليدوي مع إضافة سجل تشخيصي تلقائي.",
+            "- **🧠 إدارة وتعديل الذاكرة الذكية (Smart Memory Manager):** يمكنك الآن الدخول مباشرة إلى الذاكرة الذكية (عبر شارة الذاكرة الذكية أعلى الواجهة أو من الإعدادات) لاستعراض جميع الكلمات المحفوظة، **إضافة كلمات جديدة** يدوياً، **تعديل** أي كلمة، **حذف** كلمات محددة، أو البحث والتصفية بين العربية والإنجليزية.",
+            "- **مثبّت رسمي موحّد للنظام (NSIS Setup) + التحديث التلقائي:** استبدال نظيف للنسخ السابقة دون تكرار مع عمل سلس على جميع برامج ويندوز.",
             "",
             "---",
             "",
             "### 🌐 What's New in $tag",
-            "- **Automatic Old-Version Replacement & Official NSIS Setup Installer:** Installing or launching a newer version cleanly replaces the previous installation in-place so duplicate copies never accumulate.",
-            "- **Fixed Exit-on-Open / Double-Launch Race:** Native Win32 Named Mutex + Window Wakeup Event restores the existing window right to the front instead of terminating the running process.",
-            "- **Zero Child-Process Spawns on Startup:** Eliminated hidden ``taskkill`` / ``schtasks`` startup calls and ``%TEMP%`` batch scripts for faster launch and cleaner security heuristics.",
+            "- **🧠 Interactive Smart Memory Manager:** Click the Smart Memory pill or open Settings to view, search, filter, manually **add**, **edit**, or **delete** individual saved words.",
+            "- **Official Single-System NSIS Installer & Auto-Updater:** Clean in-place upgrades with zero duplicate installations.",
             "",
             "---",
             "",
@@ -110,7 +107,7 @@ jobs:
           $inputTag = "${{ github.event.inputs.tag }}"
           $tag = if ($inputTag) { $inputTag } else { "${{ github.ref_name }}" }
           $assets = Get-ChildItem "dist\*" -Exclude "RELEASE_NOTES.md" | ForEach-Object { $_.FullName }
-          $title = "KeySwitch $tag — إصلاح الفتح المتكرر واستبدال النسخ القديمة تلقائياً"
+          $title = "KeySwitch $tag — إدارة وتعديل كلمات الذاكرة الذكية"
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {

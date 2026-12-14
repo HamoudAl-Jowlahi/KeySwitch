@@ -17,7 +17,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1>KeySwitch</h1>
-            <span class="version-badge" id="versionBadge">v1.1.2</span>
+            <span class="version-badge" id="versionBadge">v1.1.3</span>
             <span class="admin-badge" id="adminBadge" hidden data-i18n="adminBadge">مسؤول</span>
           </div>
           <p data-i18n="subtitle">نظام تبديل لغة الكيبورد الذكي</p>
@@ -80,7 +80,7 @@
             <h2 data-i18n="smartAlertTitle">وضع التنبيه الذكي</h2>
             <span class="smart-alert-badge" data-i18n="smartAlertBadge">الأهم · يطبّق على كل البرامج</span>
             <span class="smart-alert-state-pill" id="smartAlertStatePill" data-i18n="smartAlertOff">غير مفعّل</span>
-            <span class="smart-memory-pill" id="smartMemoryPill">🧠 الذاكرة الذكية نشطة</span>
+            <button type="button" class="smart-memory-pill" id="smartMemoryPill" title="فتح وإدارة الكلمات المحفوظة في الذاكرة الذكية">🧠 الذاكرة الذكية نشطة</button>
           </div>
           <p data-i18n="smartAlertDesc">
             يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ للتحويل، أو Space للإلغاء، أو انقر Shift ⇧ لحفظ الكلمة في الذاكرة الذكية نهائياً.
@@ -210,7 +210,10 @@
             <strong data-i18n="settingSmartMemory">الذاكرة الذكية المتعلّمة (Smart Memory)</strong>
             <span id="settingSmartMemoryDesc">تتأقلم تلقائياً مع أسلوبك عند إلغاء التصحيح أو نقر Shift</span>
           </div>
-          <button class="btn btn-ghost" id="clearSmartMemoryBtn" type="button" data-i18n="clearMemoryBtn">مسح الذاكرة</button>
+          <div class="setting-actions-inline">
+            <button class="btn btn-primary btn-sm" id="manageSmartMemoryBtn" type="button" data-i18n="manageMemoryBtn">إدارة الكلمات</button>
+            <button class="btn btn-ghost btn-sm" id="clearSmartMemoryBtn" type="button" data-i18n="clearMemoryBtn">مسح الكل</button>
+          </div>
         </div>
 
         <div class="setting-row">
@@ -228,6 +231,57 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" id="saveSettingsBtn" data-i18n="save">حفظ الإعدادات</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart Memory Manager Modal -->
+  <div class="modal-backdrop" id="smartMemoryModal" hidden>
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div class="memory-modal-title-wrap">
+          <h2 data-i18n="memoryModalTitle">🧠 إدارة الذاكرة الذكية</h2>
+          <span class="memory-count-badge" id="memoryModalCount">0</span>
+        </div>
+        <button class="close-modal" id="closeMemoryModalBtn">&times;</button>
+      </div>
+      <div class="modal-body memory-modal-body">
+        <div class="memory-add-row">
+          <input
+            type="text"
+            class="memory-input"
+            id="memoryAddInput"
+            placeholder="أضف كلمة جديدة لن يصحّحها النظام أبداً..."
+            data-i18n-placeholder="memoryAddPlaceholder"
+          />
+          <select class="select-input memory-script-select" id="memoryAddScript">
+            <option value="auto" data-i18n="memoryScriptAuto">تلقائي</option>
+            <option value="ar">العربية</option>
+            <option value="en">English</option>
+          </select>
+          <button class="btn btn-primary" id="memoryAddBtn" type="button" data-i18n="memoryAddBtn">إضافة</button>
+        </div>
+
+        <div class="memory-filter-row">
+          <input
+            type="text"
+            class="memory-search-input"
+            id="memorySearchInput"
+            placeholder="ابحث داخل الكلمات المحفوظة..."
+            data-i18n-placeholder="memorySearchPlaceholder"
+          />
+          <div class="memory-filter-pills">
+            <button type="button" class="pill active" data-mem-filter="all" data-i18n="filterAll">الكل</button>
+            <button type="button" class="pill" data-mem-filter="ar">العربية</button>
+            <button type="button" class="pill" data-mem-filter="en">English</button>
+          </div>
+        </div>
+
+        <div class="memory-list" id="memoryWordsList"></div>
+      </div>
+      <div class="modal-footer memory-modal-footer">
+        <button class="btn btn-danger-ghost" id="memoryClearAllBtn" type="button" data-i18n="clearMemoryBtn">مسح الكل</button>
+        <button class="btn btn-primary" id="memoryDoneBtn" type="button" data-i18n="doneBtn">تم</button>
       </div>
     </div>
   </div>

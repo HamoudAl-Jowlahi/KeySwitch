@@ -1,5 +1,5 @@
 use crate::ai_engine::{self, ActiveScript};
-use crate::models::{PersistedConfig, SmartMemoryEntry};
+use crate::models::{PersistedConfig, SmartMemoryEntry, SmartMemoryItemPayload};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemoryProtection {
@@ -186,6 +186,114 @@ pub fn count_learned_words(cfg: &PersistedConfig) -> usize {
         .count()
 }
 
+/// Detects whether a manually entered word is Arabic or English (honoring explicit `"ar"` / `"en"` if given).
+pub fn detect_script_for_word(word: &str, explicit: Option<&str>) -> ActiveScript {
+    if let Some(sc) = explicit {
+        if sc.eq_ignore_ascii_case("ar") {
+            return ActiveScript::Arabic;
+        }
+        if sc.eq_ignore_ascii_case("en") {
+            return ActiveScript::English;
+        }
+    }
+    if word.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c)) {
+        ActiveScript::Arabic
+    } else {
+        ActiveScript::English
+    }
+}
+
+/// Lists all Smart Memory entries sorted with permanently locked words first, then alphabetically.
+pub fn list_entries(cfg: &PersistedConfig) -> Vec<SmartMemoryItemPayload> {
+    let mut items: Vec<SmartMemoryItemPayload> = cfg
+        .smart_memory
+        .iter()
+        .map(|(k, e)| SmartMemoryItemPayload {
+            key: k.clone(),
+            word: e.word.clone(),
+            script: e.script.clone(),
+            dismiss_count: e.dismiss_count,
+            confidence: e.confidence,
+            locked: e.locked || e.dismiss_count >= 2 || e.confidence >= 90,
+        })
+        .collect();
+
+    items.sort_by(|a, b| {
+        b.locked
+            .cmp(&a.locked)
+            .then_with(|| a.word.to_lowercase().cmp(&b.word.to_lowercase()))
+    });
+    items
+}
+
+/// Adds or updates a word manually in Smart Memory (immediately locked at 100% confidence).
+pub fn add_manual_word(
+    cfg: &mut PersistedConfig,
+    raw_word: &str,
+    explicit_script: Option<&str>,
+) -> Result<SmartMemoryItemPayload, String> {
+    let trimmed = raw_word.trim();
+    if trimmed.chars().count() < 2 {
+        return Err("يجب أن تتكون الكلمة من حرفين على الأقل".to_string());
+    }
+    let script = detect_script_for_word(trimmed, explicit_script);
+    let key = make_memory_key(script, trimmed)
+        .ok_or_else(|| "الكلمة غير صالحة للحفظ".to_string())?;
+    let sc = script_code(script).to_string();
+
+    let entry = cfg
+        .smart_memory
+        .entry(key.clone())
+        .or_insert_with(|| SmartMemoryEntry {
+            word: trimmed.to_string(),
+            script: sc.clone(),
+            dismiss_count: 1,
+            accept_count: 0,
+            confidence: 100,
+            locked: true,
+        });
+    entry.word = trimmed.to_string();
+    entry.script = sc;
+    entry.dismiss_count = entry.dismiss_count.max(1);
+    entry.confidence = 100;
+    entry.locked = true;
+
+    Ok(SmartMemoryItemPayload {
+        key,
+        word: entry.word.clone(),
+        script: entry.script.clone(),
+        dismiss_count: entry.dismiss_count,
+        confidence: entry.confidence,
+        locked: entry.locked,
+    })
+}
+
+/// Edits an existing saved word in Smart Memory (updating its canonical key if text/script changed).
+pub fn update_word(
+    cfg: &mut PersistedConfig,
+    old_key: &str,
+    new_word: &str,
+    explicit_script: Option<&str>,
+) -> Result<SmartMemoryItemPayload, String> {
+    let trimmed = new_word.trim();
+    if trimmed.chars().count() < 2 {
+        return Err("يجب أن تتكون الكلمة من حرفين على الأقل".to_string());
+    }
+    let script = detect_script_for_word(trimmed, explicit_script);
+    let new_key = make_memory_key(script, trimmed)
+        .ok_or_else(|| "الكلمة غير صالحة للحفظ".to_string())?;
+
+    if old_key != new_key {
+        cfg.smart_memory.remove(old_key);
+    }
+    add_manual_word(cfg, trimmed, Some(script_code(script)))
+}
+
+/// Deletes a single word from Smart Memory by its canonical key.
+pub fn delete_word(cfg: &mut PersistedConfig, key: &str) -> bool {
+    cfg.smart_memory.remove(key).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,5 +366,30 @@ mod tests {
             check_protection(&cfg, ActiveScript::Arabic, "اثممخ"),
             MemoryProtection::None
         );
+    }
+
+    #[test]
+    fn test_manual_crud_add_update_delete() {
+        let mut cfg = PersistedConfig::default();
+
+        // Add Arabic & English words manually
+        let ar = add_manual_word(&mut cfg, "ميكروسوفت", None).unwrap();
+        assert_eq!(ar.script, "ar");
+        assert!(ar.locked);
+        assert_eq!(check_protection(&cfg, ActiveScript::Arabic, "ميكروسوفت"), MemoryProtection::Locked);
+
+        let en = add_manual_word(&mut cfg, "KeySwitch", None).unwrap();
+        assert_eq!(en.script, "en");
+        assert_eq!(list_entries(&cfg).len(), 2);
+
+        // Update Arabic word
+        let updated = update_word(&mut cfg, &ar.key, "مايكروسوفت", Some("ar")).unwrap();
+        assert_eq!(updated.word, "مايكروسوفت");
+        assert_eq!(check_protection(&cfg, ActiveScript::Arabic, "ميكروسوفت"), MemoryProtection::None);
+        assert_eq!(check_protection(&cfg, ActiveScript::Arabic, "مايكروسوفت"), MemoryProtection::Locked);
+
+        // Delete English word
+        assert!(delete_word(&mut cfg, &en.key));
+        assert_eq!(list_entries(&cfg).len(), 1);
     }
 }
