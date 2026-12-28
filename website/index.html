@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeySwitch Flow — بدّل لغة الكتابة تلقائيًا</title>
+<meta name="description" content="أداة لويندوز تبدّل لغة لوحة المفاتيح لكل تطبيق وتساعدك على تصحيح الكتابة بالعربية والإنجليزية محليًا.">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="flow.js" defer></script>
+</head>
+<body>
+<header class="wrap"><a class="brand" dir="ltr" href="./"><img alt="" src="icon.png">KeySwitch <b>Flow</b></a>
+<nav><a href="#demo" data-en="Try it">جرّب التحويل</a><a href="#features" data-en="Features">المزايا</a><a href="#faq" data-en="FAQ">أسئلة شائعة</a><a href="privacy.html" data-en="Privacy">الخصوصية</a></nav>
+<button id="language"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg> <span>English</span></button></header>
+<main>
+<section class="wrap hero">
+<div class="copy">
+<div class="tag"><i></i><span data-en="Version 1.2 · Windows 10 & 11">إصدار 1.2 · ويندوز 10 و 11</span></div>
+<h1><span data-en="Wrong layout?">الكيبورد إنجليزي؟</span><br><em data-en="Keep typing.">كمّل بالعربي.</em></h1>
+<p data-en="KeySwitch Flow switches keyboard layouts as you move between apps. When you type in the wrong language, it helps you fix the text without starting over.">يبدّل KeySwitch Flow لغة الكيبورد عند تنقّلك بين التطبيقات. ولو كتبت بلغة غلط، يساعدك تصحّح النص بدون ما تعيد كتابته.</p>
+<div class="actions"><a href="#demo" class="cta"><span data-en="Try the demo">جرّب التحويل الآن</span><svg viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></a><a href="https://github.com/HamoudAl-Jowlahi/KeySwitch/releases/latest" class="secondary"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="GitHub releases">إصدارات GitHub</span></a></div>
+<small data-en="The desktop app corrects text locally, without an account.">التصحيح على جهازك، بدون إنترنت أو حساب.</small>
+</div>
+<div class="scene" dir="ltr" aria-hidden="true">
+<div class="orbit one"></div><div class="orbit two"></div><div class="orbit three"></div>
+<span class="spark a">✦</span><span class="spark b">✦</span><span class="spark c">✦</span>
+<div class="key latin"><div>A</div></div><div class="key arabic"><div>ع</div></div>
+<div class="swap"><svg viewBox="0 0 24 24"><path d="M3 8h17l-5-5M21 16H4l5 5"/></svg></div>
+<div class="sample"><span id="wrong">lvpfh</span><span class="arrow">⟶</span><strong id="right">مرحبا</strong><span class="tick">✓</span></div>
+</div>
+</section>
+<section id="demo" class="wrap">
+<div class="panel">
+<div class="intro"><span class="kicker" data-en="Interactive demo">تجربة تفاعلية</span><h2 data-en="Same keys. Two languages.">نفس المفاتيح، لغتان.</h2>
+<p data-en="Try a sample or type your own. This demo maps Arabic 101 and US English keys on your device. It doesn’t run the app’s smart detection.">اختر مثالًا أو اكتب بنفسك. تحاكي التجربة توزيع المفاتيح العربية 101 والإنجليزية الأمريكية داخل متصفحك، دون تشغيل محرّك التصحيح الذكي.</p>
+</div>
+<div class="editor">
+<label for="input" data-en="Text as typed">النص كما كتبته</label>
+<input id="input" dir="auto" maxlength="100" autocomplete="off" spellcheck="false" value="hgsghl ugd;l">
+<div class="result"><label data-en="After conversion">بعد التحويل</label><output id="output" dir="auto" for="input">السلام عليكم</output></div>
+<div class="examples" dir="ltr"><button>lvpfh</button><button>صخقن</button><button>hgsghl ugd;l</button></div>
+</div>
+</div>
+</section>
+<section id="features" class="wrap block">
+<span class="kicker" data-en="How it works">كيف يشتغل؟</span>
+<h2 data-en="You choose when to switch.">أنت تختار متى تتبدّل اللغة.</h2>
+<div class="grid">
+<article><div class="art rules" dir="ltr"><b>EN</b><span>⇄</span><b>ع</b></div><h3 data-en="Per-app rules">لغة لكل تطبيق</h3><p data-en="Use English in your code editor and Arabic in your notes. Exclude an app without losing its rule.">خلّ محرّر الأكواد بالإنجليزي والملاحظات بالعربي. واستثنِ أي تطبيق مع الاحتفاظ بقاعدته.</p></article>
+<article><div class="art keys" dir="ltr"><kbd>Shift</kbd><kbd>Enter ↵</kbd></div><h3 data-en="Review first">راجع قبل التصحيح</h3><p data-en="Press Enter to accept a suggestion, Space to dismiss it or Shift to protect a word in smart memory.">اضغط Enter لقبول الاقتراح، أو المسافة لتجاهله، أو Shift لحماية الكلمة في الذاكرة الذكية.</p></article>
+<article><div class="art levels" dir="ltr"><i></i><i></i><i></i></div><h3 data-en="Fine-tune corrections">تحكّم بالحساسية</h3><p data-en="Choose low, balanced or high sensitivity. Undo a correction for up to seven seconds before typing again.">اختر حساسية منخفضة أو متوازنة أو عالية. وتراجع عن التصحيح خلال سبع ثوانٍ قبل متابعة الكتابة.</p></article>
+</div>
+</section>
+<section id="faq" class="wrap block"><h2 data-en="Common questions">أسئلة شائعة</h2>
+<details open><summary data-en="Where can I get version 1.2?">من وين أحمّل إصدار 1.2؟</summary><p data-en="Open GitHub releases and select KeySwitch.exe for Windows x64. Check the version number before downloading.">افتح إصدارات GitHub واختر ملف KeySwitch.exe لويندوز x64. تأكّد من رقم الإصدار قبل التحميل.</p></details>
+<details><summary data-en="Does the app store what I type?">هل البرنامج يحفظ كتابتي؟</summary><p data-en="The app processes input locally. Smart memory can save words you protect or reject. Review or clear them in the app. Pause before entering sensitive information.">تتم المعالجة محليًا. قد تحفظ الذاكرة الذكية كلمات تثبّتها أو ترفض تصحيحها. تقدر تراجعها وتمسحها من البرنامج. أوقف الميزة قبل إدخال بيانات حساسة.</p></details>
+<details><summary data-en="Does it work in elevated applications?">هل يشتغل مع البرامج المفتوحة كمسؤول؟</summary><p data-en="The Microsoft Store build runs with your normal permissions. Windows can block changes inside apps running as administrator.">نسخة المتجر تعمل بصلاحيات المستخدم العادية. قد يمنع ويندوز تعديل النص داخل برامج تعمل بصلاحيات المسؤول.</p></details>
+</section>
+</main>
+<footer class="wrap"><span dir="ltr">© 2026 HamoudKJ.Dev</span><a href="privacy.html" data-en="Privacy policy">سياسة الخصوصية</a><a href="https://github.com/HamoudAl-Jowlahi/KeySwitch">GitHub ↗</a></footer>
+</body></html>

@@ -12,3 +12,6 @@
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local Vercel project metadata
+.vercel/
