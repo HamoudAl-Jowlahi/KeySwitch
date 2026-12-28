@@ -1,10 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2/capability",
   "identifier": "default",
-  "description": "Default capabilities for KeySwitch main and smart-alert windows",
-  "windows": ["main", "alert"],
+  "description": "Dashboard event subscriptions and executable picker",
+  "windows": ["main"],
   "permissions": [
-    "core:default",
-    "dialog:default"
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "dialog:allow-open",
+    "dialog:allow-message",
+    "allow-dashboard"
   ]
 }

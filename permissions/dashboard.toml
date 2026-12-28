@@ -1,0 +1,30 @@
+[[permission]]
+identifier = "allow-dashboard"
+description = "Access to KeySwitch dashboard commands."
+commands.allow = [
+    "current_layout",
+    "dashboard_ready",
+    "get_initial_state",
+    "scan_apps",
+    "get_layouts",
+    "set_app_rule",
+    "add_custom_app",
+    "update_settings",
+    "clear_smart_memory",
+    "get_smart_memory_entries",
+    "add_smart_memory_word",
+    "update_smart_memory_word",
+    "delete_smart_memory_word",
+    "check_for_updates",
+    "install_update",
+]
+
+[[permission]]
+identifier = "allow-overlay-preferences"
+description = "Read alert appearance and language."
+commands.allow = ["overlay_preferences"]
+
+[[permission]]
+identifier = "allow-undo"
+description = "Undo only the last pending correction."
+commands.allow = ["undo_correction"]

@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
 use windows::core::{Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, GetLastError, BOOL, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, HANDLE, HWND,
+    CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HANDLE, HWND,
     LPARAM, MAX_PATH, WAIT_OBJECT_0, WPARAM,
 };
 use windows::Win32::Globalization::{
@@ -33,10 +33,11 @@ use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
     REG_VALUE_TYPE,
 };
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, OpenEventW, OpenMutexW, OpenProcess, QueryFullProcessImageNameW,
+    CreateEventW, CreateMutexW, OpenEventW, OpenProcess, QueryFullProcessImageNameW,
     SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE, INFINITE, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZATION_ACCESS_RIGHTS,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, SendInput, HKL, INPUT, INPUT_0,
@@ -44,32 +45,29 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_BACK, VK_CAPITAL,
 };
 use windows::Win32::UI::Shell::{
-    IShellLinkW, IsUserAnAdmin, SHGetFileInfoW, ShellExecuteW, ShellLink, SHFILEINFOW, SHGFI_ICON,
+    IShellLinkW, IsUserAnAdmin, SHGetFileInfoW, ShellLink, SHFILEINFOW, SHGFI_ICON,
     SHGFI_LARGEICON,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, DestroyIcon, EnumChildWindows, EnumWindows, FindWindowW,
-    GetAncestor, GetForegroundWindow, GetGUIThreadInfo, GetIconInfo, GetSystemMetrics,
+    GetAncestor, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetIconInfo, GetSystemMetrics,
     GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW,
     PostMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ASFW_ANY,
-    GA_ROOT, GUITHREADINFO, GWL_EXSTYLE, HWND_TOPMOST, ICONINFO, MB_ICONERROR, MB_OK, SM_CXSCREEN,
-    SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
-    WM_CLOSE, WM_INPUTLANGCHANGEREQUEST, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    ES_PASSWORD, GA_ROOT, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, ICONINFO, MB_ICONERROR, MB_OK, SM_CXSCREEN,
+    SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW,
+    WM_INPUTLANGCHANGEREQUEST, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
-pub const MAIN_WINDOW_TITLE: &str = "KeySwitch — نظام تبديل لغة الكيبورد الذكي";
-pub const LEGACY_MAIN_WINDOW_TITLE: &str = "KeySwitch — تبديل لغة الكيبورد تلقائياً حسب كل تطبيق";
+pub const MAIN_WINDOW_TITLE: &str = "KeySwitch Flow — نظام تبديل تخطيط لوحة المفاتيح";
 pub const ALERT_OVERLAY_TITLE: &str = "KeySwitchSmartAlertOverlay";
 
 const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\KeySwitch_SingleInstance_Mutex_v1";
 const SHOW_WINDOW_EVENT_NAME: &str = "Local\\KeySwitch_ShowWindow_Event_v1";
 const SHUTDOWN_EVENT_NAME: &str = "Local\\KeySwitch_Shutdown_Event_v1";
-const SYNCHRONIZE_RIGHT: SYNCHRONIZATION_ACCESS_RIGHTS = SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000);
 
 static SINGLE_INSTANCE_MUTEX_HANDLE: OnceLock<isize> = OnceLock::new();
 static SHOW_WINDOW_EVENT_HANDLE: OnceLock<isize> = OnceLock::new();
-static SHUTDOWN_EVENT_HANDLE: OnceLock<isize> = OnceLock::new();
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -113,35 +111,10 @@ pub fn activate_existing_keyswitch_instance() {
     }
 }
 
-/// Non-destructively peeks whether another KeySwitch instance already owns the single-instance mutex.
-/// If so, activates its window and returns `true` without holding any kernel handles.
-pub fn try_activate_if_already_running() -> bool {
-    unsafe {
-        let mutex_w = to_wide_null(SINGLE_INSTANCE_MUTEX_NAME);
-        match OpenMutexW(SYNCHRONIZE_RIGHT, false, PCWSTR(mutex_w.as_ptr())) {
-            Ok(h) => {
-                let _ = CloseHandle(h);
-                activate_existing_keyswitch_instance();
-                true
-            }
-            Err(_) => {
-                if GetLastError() == ERROR_ACCESS_DENIED {
-                    // An elevated Administrator instance already holds the mutex
-                    activate_existing_keyswitch_instance();
-                    true
-                } else {
-                    false
-                }
-            }
-        }
-    }
-}
-
-/// Atomically acquires and retains the Win32 single-instance mutex, wakeup event, and cooperative shutdown event.
+/// Retains the single-instance mutex and wakeup event until the process exits.
 pub fn acquire_single_instance(wait_for_update_exit: bool) -> bool {
     let mutex_w = to_wide_null(SINGLE_INSTANCE_MUTEX_NAME);
     let show_ev_w = to_wide_null(SHOW_WINDOW_EVENT_NAME);
-    let quit_ev_w = to_wide_null(SHUTDOWN_EVENT_NAME);
     let max_attempts = if wait_for_update_exit { 26 } else { 1 };
 
     for _attempt in 0..max_attempts {
@@ -155,11 +128,6 @@ pub fn acquire_single_instance(wait_for_update_exit: bool) -> bool {
                             CreateEventW(None, false, false, PCWSTR(show_ev_w.as_ptr()))
                         {
                             let _ = SHOW_WINDOW_EVENT_HANDLE.set(ev.0 as isize);
-                        }
-                        if let Ok(qev) =
-                            CreateEventW(None, false, false, PCWSTR(quit_ev_w.as_ptr()))
-                        {
-                            let _ = SHUTDOWN_EVENT_HANDLE.set(qev.0 as isize);
                         }
                         return true;
                     }
@@ -185,10 +153,20 @@ pub fn acquire_single_instance(wait_for_update_exit: bool) -> bool {
     false
 }
 
-/// Spawns zero-CPU background listeners for:
-/// 1. `SHOW_WINDOW_EVENT_NAME` -> brings main Dashboard window to front when the same version is re-opened.
-/// 2. `SHUTDOWN_EVENT_NAME` -> cooperatively exits when a newer version is installed/launched.
+/// Restores the dashboard when a second launch signals the wakeup event.
 pub fn spawn_single_instance_wakeup_listener(app_handle: AppHandle) {
+    let quit = to_wide_null(SHUTDOWN_EVENT_NAME);
+    if let Ok(event) = unsafe { CreateEventW(None, false, false, PCWSTR(quit.as_ptr())) } {
+        let raw = event.0 as isize;
+        let app = app_handle.clone();
+        std::thread::spawn(move || unsafe {
+            let event = HANDLE(raw as *mut _);
+            if WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0 {
+                app.exit(0);
+            }
+            let _ = CloseHandle(event);
+        });
+    }
     if let Some(&raw_ev) = SHOW_WINDOW_EVENT_HANDLE.get() {
         if raw_ev != 0 {
             let show_handle = app_handle.clone();
@@ -207,17 +185,31 @@ pub fn spawn_single_instance_wakeup_listener(app_handle: AppHandle) {
         }
     }
 
-    if let Some(&raw_quit) = SHUTDOWN_EVENT_HANDLE.get() {
-        if raw_quit != 0 {
-            std::thread::spawn(move || {
-                let wait_res =
-                    unsafe { WaitForSingleObject(HANDLE(raw_quit as *mut _), INFINITE) };
-                if wait_res == WAIT_OBJECT_0 {
-                    app_handle.exit(0);
+}
+
+pub fn stop_previous_instance() -> Result<(), String> {
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_ACCESS_RIGHTS};
+    let mutex = to_wide_null(SINGLE_INSTANCE_MUTEX_NAME);
+    let quit = to_wide_null(SHUTDOWN_EVENT_NAME);
+    let mut requested = false;
+    for _ in 0..100 {
+        unsafe {
+            match OpenMutexW(SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000), false, PCWSTR(mutex.as_ptr())) {
+                Ok(handle) => { let _ = CloseHandle(handle); }
+                Err(e) if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() => return Ok(()),
+                Err(e) => return Err(e.to_string()),
+            }
+            if !requested {
+                if let Ok(event) = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(quit.as_ptr())) {
+                    requested = SetEvent(event).is_ok();
+                    let _ = CloseHandle(event);
                 }
-            });
+            }
         }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    Err("تعذّر إغلاق النسخة العاملة بأمان. أغلقها من شريط النظام ثم أعد المحاولة.".into())
 }
 
 /// Displays a native Windows error dialog if a fatal runtime initialization error ever occurs.
@@ -325,51 +317,48 @@ pub fn hide_alert_overlay() {
     }
 }
 
+pub fn show_undo_button(button: HWND, foreground: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    unsafe {
+        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let mut rect = Default::default();
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() || GetWindowRect(button, &mut rect).is_err() {
+            return;
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        let flags = GetWindowLongPtrW(button, GWL_EXSTYLE) | WS_EX_NOACTIVATE.0 as isize;
+        SetWindowLongPtrW(button, GWL_EXSTYLE, flags);
+        let _ = SetWindowPos(button, HWND_TOPMOST, info.rcWork.right - width - 20,
+            info.rcWork.bottom - height - 20, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
+pub fn mouse_pressed_outside_undo(window: &tauri::WebviewWindow) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+    unsafe {
+        if GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 && GetAsyncKeyState(VK_RBUTTON.0 as i32) >= 0 {
+            return false;
+        }
+        let Ok(hwnd) = window.hwnd() else { return true };
+        let mut rect = Default::default();
+        let mut cursor = Default::default();
+        GetWindowRect(HWND(hwnd.0), &mut rect).is_err() || GetCursorPos(&mut cursor).is_err()
+            || !(rect.left..rect.right).contains(&cursor.x)
+            || !(rect.top..rect.bottom).contains(&cursor.y)
+    }
+}
+
 /// Checks if the current process is running with Administrator privileges.
 pub fn is_running_as_admin() -> bool {
     unsafe { IsUserAnAdmin().as_bool() }
 }
 
-fn quote_windows_arg(arg: &str) -> String {
-    if arg.is_empty() || arg.contains(' ') || arg.contains('\t') || arg.contains('"') {
-        format!("\"{}\"", arg.replace('"', "\\\""))
-    } else {
-        arg.to_string()
-    }
-}
-
-/// Relaunches the current executable requesting Administrator elevation ("runas").
-pub fn relaunch_as_admin() -> bool {
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    let args: Vec<String> = std::env::args()
-        .skip(1)
-        .filter(|a| a != "--elevated-Attempted")
-        .chain(std::iter::once("--elevated-Attempted".to_string()))
-        .map(|a| quote_windows_arg(&a))
-        .collect();
-    let joined_args = args.join(" ");
-
-    let verb = to_wide_null("runas");
-    let exe_w = to_wide_null(&exe.to_string_lossy());
-    let args_w = to_wide_null(&joined_args);
-
-    unsafe {
-        let res = ShellExecuteW(
-            HWND::default(),
-            PCWSTR(verb.as_ptr()),
-            PCWSTR(exe_w.as_ptr()),
-            PCWSTR(args_w.as_ptr()),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        );
-        (res.0 as isize) > 32
-    }
-}
-
-/// Returns unique keyboard languages currently installed on Windows, deduplicated by primary language
-/// (so e.g. having both ar-SA and ar-YE or Arabic 101/102 shows a single "العربية" option).
 pub fn get_installed_keyboard_layouts() -> Vec<KeyboardLayoutInfo> {
     unsafe {
         let count = GetKeyboardLayoutList(None);
@@ -695,19 +684,49 @@ pub fn get_foreground_primary_lang() -> Option<(HWND, u32)> {
     }
 }
 
-/// Erases `backspaces` characters in the active control, injects `replacement_text` via Unicode `SendInput`,
-/// and immediately switches the active window's keyboard layout to `target_hkl`.
+/// Returns the foreground input control when it is safe to process native keyboard input.
+pub fn foreground_input_control() -> Option<HWND> {
+    unsafe {
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        GetGUIThreadInfo(0, &mut info).ok()?;
+        let focus = info.hwndFocus;
+        if focus.0.is_null() {
+            return None;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(focus, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        if GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD as isize != 0 {
+            let mut class = [0; 64];
+            if GetClassNameW(focus, &mut class) > 0 {
+                let class = from_wide_slice(&class).to_ascii_lowercase();
+                if class == "edit" || class.starts_with("richedit") {
+                    return None;
+                }
+            }
+        }
+        Some(focus)
+    }
+}
+
+/// Sends a correction to the same focused control as a single input batch.
 pub fn replace_typed_word_and_switch(
     hwnd: HWND,
+    expected_focus: isize,
     backspaces: usize,
     replacement_text: &str,
     target_hkl: isize,
-) {
+) -> bool {
     unsafe {
+        let mut inputs = Vec::with_capacity((backspaces + replacement_text.len()) * 2);
         if backspaces > 0 {
-            let mut bs_inputs: Vec<INPUT> = Vec::with_capacity(backspaces * 2);
             for _ in 0..backspaces {
-                bs_inputs.push(INPUT {
+                inputs.push(INPUT {
                     r#type: INPUT_KEYBOARD,
                     Anonymous: INPUT_0 {
                         ki: KEYBDINPUT {
@@ -719,7 +738,7 @@ pub fn replace_typed_word_and_switch(
                         },
                     },
                 });
-                bs_inputs.push(INPUT {
+                inputs.push(INPUT {
                     r#type: INPUT_KEYBOARD,
                     Anonymous: INPUT_0 {
                         ki: KEYBDINPUT {
@@ -732,16 +751,12 @@ pub fn replace_typed_word_and_switch(
                     },
                 });
             }
-            let _ = SendInput(&bs_inputs, std::mem::size_of::<INPUT>() as i32);
-            // Brief 6ms gap ensures Chromium/Electron/React text editors finish deleting before Unicode insertion
-            std::thread::sleep(std::time::Duration::from_millis(6));
         }
 
         let utf16: Vec<u16> = replacement_text.encode_utf16().collect();
         if !utf16.is_empty() {
-            let mut text_inputs: Vec<INPUT> = Vec::with_capacity(utf16.len() * 2);
             for code_unit in utf16 {
-                text_inputs.push(INPUT {
+                inputs.push(INPUT {
                     r#type: INPUT_KEYBOARD,
                     Anonymous: INPUT_0 {
                         ki: KEYBDINPUT {
@@ -753,7 +768,7 @@ pub fn replace_typed_word_and_switch(
                         },
                     },
                 });
-                text_inputs.push(INPUT {
+                inputs.push(INPUT {
                     r#type: INPUT_KEYBOARD,
                     Anonymous: INPUT_0 {
                         ki: KEYBDINPUT {
@@ -766,10 +781,16 @@ pub fn replace_typed_word_and_switch(
                     },
                 });
             }
-            let _ = SendInput(&text_inputs, std::mem::size_of::<INPUT>() as i32);
         }
 
+        if GetForegroundWindow() != hwnd
+            || foreground_input_control().map(|focus| focus.0 as isize) != Some(expected_focus)
+            || SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) as usize != inputs.len()
+        {
+            return false;
+        }
         switch_window_keyboard_layout(hwnd, target_hkl);
+        true
     }
 }
 
@@ -986,27 +1007,6 @@ pub fn get_exe_friendly_name(exe_path: &str) -> Option<String> {
         .or_else(|| get_exe_version_field(exe_path, "ProductName"))
 }
 
-/// Verifies via compiled Win32 PE VersionInfo that a file on disk is genuinely a KeySwitch executable
-/// before replacing or cleaning up an outdated copy.
-pub fn is_verified_keyswitch_exe(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-    let s = path.to_string_lossy();
-    if let Some(prod) = get_exe_version_field(&s, "ProductName") {
-        if prod.to_ascii_lowercase().contains("keyswitch") {
-            return true;
-        }
-    }
-    if let Some(desc) = get_exe_version_field(&s, "FileDescription") {
-        if desc.to_ascii_lowercase().contains("keyswitch") {
-            return true;
-        }
-    }
-    false
-}
-
-/// Resolves a Windows `.lnk` shortcut file to its target executable path using COM IShellLinkW.
 pub fn resolve_shortcut(lnk_path: &Path) -> Option<String> {
     unsafe {
         let com_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -1448,14 +1448,18 @@ const RUN_KEY_PATH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const APP_VALUE_NAME: &str = "KeySwitch";
 const SCHTASKS_NAME: &str = "KeySwitchAutoStart";
 
+fn system_directory() -> Option<PathBuf> {
+    let mut path = [0; MAX_PATH as usize];
+    let length = unsafe { GetSystemDirectoryW(Some(&mut path)) } as usize;
+    (length > 0 && length < path.len()).then(|| PathBuf::from(from_wide_slice(&path)))
+}
+
 /// Checks whether KeySwitch is registered in Windows Startup (Task Scheduler XML file or HKCU Run key)
 /// without spawning any external child processes (`schtasks.exe`) on startup.
+#[cfg(not(feature = "store"))]
 pub fn is_autostart_enabled() -> bool {
-    if let Ok(windir) = std::env::var("SystemRoot") {
-        let task_file = PathBuf::from(windir)
-            .join("System32")
-            .join("Tasks")
-            .join(SCHTASKS_NAME);
+    if let Some(system_dir) = system_directory() {
+        let task_file = system_dir.join("Tasks").join(SCHTASKS_NAME);
         if task_file.exists() {
             return true;
         }
@@ -1491,12 +1495,16 @@ pub fn is_autostart_enabled() -> bool {
 }
 
 /// Enables or disables automatic elevated startup with Windows via Task Scheduler (`/RL HIGHEST`).
+#[cfg(not(feature = "store"))]
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     set_autostart_for_exe(enabled, &exe)
 }
 
 pub fn set_autostart_for_exe(enabled: bool, exe: &Path) -> Result<(), String> {
+    let system_dir = system_directory().ok_or("Windows system directory unavailable")?;
+    let mut scheduler = Command::new(system_dir.join("schtasks.exe"));
+    scheduler.creation_flags(CREATE_NO_WINDOW);
     // Always clean up legacy non-elevated Run registry value so Windows doesn't block requireAdministrator
     unsafe {
         let subkey = to_wide_null(RUN_KEY_PATH);
@@ -1518,7 +1526,7 @@ pub fn set_autostart_for_exe(enabled: bool, exe: &Path) -> Result<(), String> {
 
     if enabled {
         let tr = format!("\"{}\" --autostart", exe.to_string_lossy());
-        let output = Command::new("schtasks")
+        let output = scheduler
             .args([
                 "/Create",
                 "/TN",
@@ -1531,7 +1539,6 @@ pub fn set_autostart_for_exe(enabled: bool, exe: &Path) -> Result<(), String> {
                 "HIGHEST",
                 "/F",
             ])
-            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| format!("Failed to invoke schtasks: {}", e))?;
 
@@ -1540,329 +1547,18 @@ pub fn set_autostart_for_exe(enabled: bool, exe: &Path) -> Result<(), String> {
             return Err(format!("Failed to register startup task: {}", stderr.trim()));
         }
         Ok(())
-    } else {
-        let _ = Command::new("schtasks")
+    } else if system_dir.join("Tasks").join(SCHTASKS_NAME).exists() {
+        let output = scheduler
             .args(["/Delete", "/TN", SCHTASKS_NAME, "/F"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
+            .output()
+            .map_err(|e| format!("Failed to invoke schtasks: {e}"))?;
+        if !output.status.success() {
+            return Err(format!("Failed to remove startup task: {}", output.status));
+        }
+        Ok(())
+    } else {
         Ok(())
     }
-}
-
-/// Finds any OTHER running KeySwitch processes (`pid != my_pid`) via active/hidden window titles
-/// and `%APPDATA%\KeySwitch\installation.json`, returning `Vec<(pid, Option<exe_path>)>`.
-pub fn find_other_running_keyswitch_processes() -> Vec<(u32, Option<String>)> {
-    let my_pid = std::process::id();
-    let mut found: Vec<(u32, Option<String>)> = Vec::new();
-
-    unsafe {
-        for title in [
-            MAIN_WINDOW_TITLE,
-            LEGACY_MAIN_WINDOW_TITLE,
-            ALERT_OVERLAY_TITLE,
-        ] {
-            let title_w = to_wide_null(title);
-            if let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_w.as_ptr())) {
-                if !hwnd.0.is_null() {
-                    let mut pid = 0u32;
-                    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-                    if pid != 0 && pid != my_pid && !found.iter().any(|(p, _)| *p == pid) {
-                        found.push((pid, get_process_exe_path(pid)));
-                    }
-                }
-            }
-        }
-    }
-
-    let rec = crate::config::load_installation_record();
-    if rec.pid != 0 && rec.pid != my_pid && !found.iter().any(|(p, _)| *p == rec.pid) {
-        if let Some(path) = get_process_exe_path(rec.pid) {
-            let lower = path.to_ascii_lowercase();
-            if lower.contains("keyswitch") || is_verified_keyswitch_exe(Path::new(&path)) {
-                found.push((rec.pid, Some(path)));
-            }
-        }
-    }
-
-    found
-}
-
-/// Requests an older running KeySwitch instance to exit cooperatively via `SHUTDOWN_EVENT_NAME` + `WM_CLOSE`,
-/// waiting up to 3 seconds for the single-instance mutex to be released cleanly.
-pub fn request_cooperative_shutdown_of_older_instance() {
-    let my_pid = std::process::id();
-    unsafe {
-        let quit_w = to_wide_null(SHUTDOWN_EVENT_NAME);
-        if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(quit_w.as_ptr())) {
-            let _ = SetEvent(ev);
-            let _ = CloseHandle(ev);
-        }
-
-        for title in [
-            MAIN_WINDOW_TITLE,
-            LEGACY_MAIN_WINDOW_TITLE,
-            ALERT_OVERLAY_TITLE,
-        ] {
-            let title_w = to_wide_null(title);
-            if let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_w.as_ptr())) {
-                if !hwnd.0.is_null() {
-                    let mut pid = 0u32;
-                    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-                    if pid != 0 && pid != my_pid {
-                        let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
-                    }
-                }
-            }
-        }
-    }
-
-    for _ in 0..20 {
-        if !is_single_instance_mutex_held() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(150));
-    }
-}
-
-pub fn is_single_instance_mutex_held() -> bool {
-    unsafe {
-        let mutex_w = to_wide_null(SINGLE_INSTANCE_MUTEX_NAME);
-        match OpenMutexW(SYNCHRONIZE_RIGHT, false, PCWSTR(mutex_w.as_ptr())) {
-            Ok(h) => {
-                let _ = CloseHandle(h);
-                true
-            }
-            Err(_) => GetLastError() == ERROR_ACCESS_DENIED,
-        }
-    }
-}
-
-pub fn start_menu_shortcut_path() -> Option<PathBuf> {
-    let app_data = std::env::var_os("APPDATA")?;
-    Some(
-        PathBuf::from(app_data)
-            .join("Microsoft")
-            .join("Windows")
-            .join("Start Menu")
-            .join("Programs")
-            .join("KeySwitch.lnk"),
-    )
-}
-
-pub fn same_file_path(a: &Path, b: &Path) -> bool {
-    let na = a
-        .to_string_lossy()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_ascii_lowercase();
-    let nb = b
-        .to_string_lossy()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_ascii_lowercase();
-    na == nb
-}
-
-/// Detects whether `exe_path` resides directly inside the KeySwitch Rust/Tauri developer repository
-/// (`Cargo.toml` + `tauri.conf.json` present) so dev builds in `e:\Projects\keySwitch\` are never deleted.
-pub fn is_dev_project_build_path(exe_path: &Path) -> bool {
-    let Some(dir) = exe_path.parent() else {
-        return false;
-    };
-    dir.join("Cargo.toml").is_file() && dir.join("tauri.conf.json").is_file()
-}
-
-pub enum StartupInstanceDecision {
-    /// Same (or newer) version is already running; its window was restored to the foreground -> exit cleanly.
-    ExitActivatedExisting,
-    /// Upgraded the user's existing installed `KeySwitch.exe` in-place and launched it -> exit temporary downloaded copy.
-    ExitUpgradedExistingPath,
-    /// Proceed as the single active KeySwitch instance on the system.
-    ContinueAsPrimary { stopped_old_paths: Vec<PathBuf> },
-}
-
-/// Coordinates single-instance activation vs. clean in-place version upgrade:
-/// - Opening the **same version** while KeySwitch is already running restores the existing window instead of killing it.
-/// - Opening a **newer version** cooperatively shuts down the old running version, upgrades the user's previous
-///   installed `KeySwitch.exe` path in-place, and cleans up duplicate old copies so ONLY the new version stays!
-pub fn reconcile_version_and_single_instance(
-    just_updated_ver: Option<&str>,
-    just_installed_from: Option<&str>,
-    no_relocate: bool,
-) -> StartupInstanceDecision {
-    let cur_exe = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(_) => {
-            return StartupInstanceDecision::ContinueAsPrimary {
-                stopped_old_paths: Vec::new(),
-            }
-        }
-    };
-
-    let install_rec = crate::config::load_installation_record();
-    let running_procs = find_other_running_keyswitch_processes();
-    let mutex_held = is_single_instance_mutex_held();
-    let mut stopped_old_paths: Vec<PathBuf> = Vec::new();
-
-    if mutex_held || !running_procs.is_empty() {
-        let running_ver = running_procs
-            .iter()
-            .find_map(|(_, p)| p.as_deref())
-            .and_then(|exe_s| get_exe_version_field(exe_s, "ProductVersion"))
-            .or_else(|| {
-                if !install_rec.version.is_empty() {
-                    Some(install_rec.version.clone())
-                } else {
-                    None
-                }
-            });
-
-        let is_explicit_handoff = just_updated_ver.is_some() || just_installed_from.is_some();
-        let this_is_newer = match running_ver.as_deref() {
-            Some(rv) if !rv.is_empty() => {
-                crate::updater::is_newer_version(rv, crate::updater::APP_VERSION)
-            }
-            _ => true,
-        };
-
-        if !is_explicit_handoff && !this_is_newer {
-            activate_existing_keyswitch_instance();
-            return StartupInstanceDecision::ExitActivatedExisting;
-        }
-
-        for (_, p_opt) in &running_procs {
-            if let Some(p_str) = p_opt {
-                stopped_old_paths.push(PathBuf::from(p_str));
-            }
-        }
-        request_cooperative_shutdown_of_older_instance();
-    }
-
-    // If the user previously had KeySwitch at an existing permanent path (recorded in installation.json or Start Menu)
-    // and just opened a newly downloaded `KeySwitch.exe` / `KeySwitch (1).exe`, upgrade their existing path in-place!
-    if !no_relocate && !is_dev_project_build_path(&cur_exe) {
-        let prev_target_opt = if !install_rec.exe_path.is_empty() {
-            Some(PathBuf::from(&install_rec.exe_path))
-        } else {
-            start_menu_shortcut_path()
-                .filter(|lnk| lnk.is_file())
-                .and_then(|lnk| resolve_shortcut(&lnk))
-                .map(PathBuf::from)
-        };
-
-        if let Some(prev_exe) = prev_target_opt {
-            if prev_exe.is_file()
-                && !same_file_path(&cur_exe, &prev_exe)
-                && is_verified_keyswitch_exe(&prev_exe)
-            {
-                let prev_is_newer = get_exe_version_field(&prev_exe.to_string_lossy(), "ProductVersion")
-                    .map_or(false, |pv| {
-                        crate::updater::is_newer_version(crate::updater::APP_VERSION, &pv)
-                    });
-
-                if prev_is_newer {
-                    let _ = Command::new(&prev_exe)
-                        .arg("--no-relocate")
-                        .arg("--just-installed-from")
-                        .arg(&cur_exe)
-                        .creation_flags(CREATE_NO_WINDOW)
-                        .spawn();
-                    return StartupInstanceDecision::ExitUpgradedExistingPath;
-                }
-
-                for _ in 0..10 {
-                    if std::fs::copy(&cur_exe, &prev_exe).is_ok() {
-                        let _ = Command::new(&prev_exe)
-                            .arg("--no-relocate")
-                            .arg("--just-installed-from")
-                            .arg(&cur_exe)
-                            .arg("--just-updated")
-                            .arg(crate::updater::APP_VERSION)
-                            .creation_flags(CREATE_NO_WINDOW)
-                            .spawn();
-                        return StartupInstanceDecision::ExitUpgradedExistingPath;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(200));
-                }
-            }
-        }
-    }
-
-    StartupInstanceDecision::ContinueAsPrimary { stopped_old_paths }
-}
-
-/// Cleans up any leftover `.old_ver.exe` / `.update.tmp` and verified duplicate old `KeySwitch*.exe` copies
-/// after an in-place upgrade, updates Windows Startup path if enabled, and records the active version.
-pub fn spawn_post_startup_cleanup_and_system_sync(
-    just_installed_from: Option<String>,
-    stopped_old_paths: Vec<PathBuf>,
-) {
-    std::thread::spawn(move || {
-        let Ok(cur_exe) = std::env::current_exe() else {
-            return;
-        };
-
-        let mut prev_rec = crate::config::load_installation_record();
-        let mut stale_candidates: Vec<PathBuf> = Vec::new();
-        if let Some(src) = just_installed_from {
-            stale_candidates.push(PathBuf::from(src));
-        }
-        stale_candidates.extend(stopped_old_paths);
-        if !prev_rec.exe_path.is_empty() {
-            stale_candidates.push(PathBuf::from(&prev_rec.exe_path));
-        }
-        for kp in &prev_rec.known_paths {
-            if !kp.is_empty() {
-                stale_candidates.push(PathBuf::from(kp));
-            }
-        }
-
-        for _attempt in 0..10 {
-            if let Some(parent) = cur_exe.parent() {
-                for tmp_name in ["KeySwitch.old_ver.exe", "KeySwitch.update.tmp"] {
-                    let p = parent.join(tmp_name);
-                    if p.exists() {
-                        let _ = std::fs::remove_file(&p);
-                    }
-                }
-            }
-
-            let mut any_remaining = false;
-            for cand in &stale_candidates {
-                if !cand.exists() {
-                    continue;
-                }
-                if same_file_path(cand, &cur_exe) || is_dev_project_build_path(cand) {
-                    continue;
-                }
-                if !is_verified_keyswitch_exe(cand) {
-                    continue;
-                }
-                if std::fs::remove_file(cand).is_err() {
-                    any_remaining = true;
-                }
-            }
-
-            if !any_remaining {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(350));
-        }
-
-        if is_autostart_enabled()
-            && !prev_rec.exe_path.is_empty()
-            && !same_file_path(&PathBuf::from(&prev_rec.exe_path), &cur_exe)
-        {
-            let _ = set_autostart_for_exe(true, &cur_exe);
-        }
-
-        let cur_str = cur_exe.to_string_lossy().to_string();
-        prev_rec.version = crate::updater::APP_VERSION.to_string();
-        prev_rec.exe_path = cur_str.clone();
-        prev_rec.pid = std::process::id();
-        prev_rec.known_paths = vec![cur_str];
-        crate::config::save_installation_record(&prev_rec);
-    });
 }
 
 #[cfg(test)]
@@ -1890,16 +1586,6 @@ mod tests {
         assert_eq!(parse_hkl_hex("0x04090409"), Some(0x04090409));
         assert_eq!(parse_hkl_hex("0x04010401"), Some(0x04010401));
         assert_eq!(parse_hkl_hex("invalid"), None);
-    }
-
-    #[test]
-    fn test_quote_windows_arg() {
-        assert_eq!(quote_windows_arg("--minimized"), "--minimized");
-        assert_eq!(
-            quote_windows_arg("C:\\Users\\Hamoud KJ\\KeySwitch.exe"),
-            "\"C:\\Users\\Hamoud KJ\\KeySwitch.exe\""
-        );
-        assert_eq!(quote_windows_arg(""), "\"\"");
     }
 
     #[test]
@@ -1940,16 +1626,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_canonical_upgrade_path_helpers() {
-        assert!(same_file_path(
-            Path::new("C:\\Users\\Test\\Programs\\KeySwitch\\KeySwitch.exe"),
-            Path::new("c:/users/test/programs/keyswitch/keyswitch.exe")
-        ));
-        let repo_exe = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("KeySwitch.exe");
-        assert!(is_dev_project_build_path(&repo_exe));
-        assert!(!is_dev_project_build_path(Path::new(
-            "C:\\Users\\Test\\Downloads\\KeySwitch (1).exe"
-        )));
+
+}
+
+#[cfg(feature = "store")]
+fn store_startup_task() -> windows::core::Result<windows::ApplicationModel::StartupTask> {
+    windows::ApplicationModel::StartupTask::GetAsync(&"KeySwitchStartup".into())?.get()
+}
+
+#[cfg(feature = "store")]
+pub fn is_autostart_enabled() -> bool {
+    use windows::ApplicationModel::StartupTaskState;
+    matches!(store_startup_task().and_then(|task| task.State()),
+        Ok(StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy))
+}
+
+#[cfg(feature = "store")]
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    let task = store_startup_task().map_err(|e| e.to_string())?;
+    if enabled {
+        task.RequestEnableAsync().and_then(|op| op.get()).map_err(|e| e.to_string())?;
+    } else {
+        task.Disable().map_err(|e| e.to_string())?;
     }
+    if is_autostart_enabled() != enabled {
+        return Err("Windows Settings → Apps → Startup → KeySwitch Flow".into());
+    }
+    Ok(())
 }

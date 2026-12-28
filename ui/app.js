@@ -3,61 +3,15 @@ const { listen } = window.__TAURI__.event;
 
 const I18N = {
   ar: {
-    subtitle: "نظام تبديل لغة الكيبورد الذكي",
-    waitingWindow: "في انتظار التنقل بين التطبيقات...",
     statusActive: "مفعّل",
     statusPaused: "متوقف مؤقتاً",
-    statTotal: "إجمالي التطبيقات",
-    statConfigured: "تطبيقات مضبوطة",
-    statRunning: "تعمل الآن",
-    statLayouts: "لغات الكيبورد المثبّتة",
-    searchPlaceholder: "ابحث عن تطبيق... (مثال: Visual Studio, Photoshop, AutoCAD)",
     filterAll: "الكل",
-    filterConfigured: "المضبوطة",
-    filterRunning: "الجارية الآن",
-    addCustom: "إضافة تطبيق (.exe)",
-    refresh: "تحديث",
-    loading: "جاري فحص التطبيقات المثبّتة...",
     empty: "لا توجد تطبيقات مطابقة للبحث.",
     footerHint: "عند إغلاق النافذة (×)، يستمر KeySwitch بالعمل في الخلفية من شريط المهام (System Tray).",
-    settingsTitle: "إعدادات KeySwitch",
     settingStartup: "التشغيل التلقائي مع ويندوز",
-    settingStartupDesc: "تشغيل التطبيق تلقائياً عند تسجيل الدخول إلى Windows",
     settingMinimized: "البدء مصغّراً في الخلفية",
-    settingMinimizedDesc: "إخفاء لوحة التحكم عند التشغيل والبقاء في شريط المهام",
-    settingDefaultLang: "التطبيقات غير المضبوطة",
-    settingDefaultLangDesc: "ماذا يحدث عند الانتقال لتطبيق ليس له قاعدة محددة",
-    keepCurrent: "الإبقاء على آخر لغة (بدون تغيير)",
-    adminNoteTitle: "صلاحيات المدير (Administrator):",
-    adminNoteDesc: "يعمل KeySwitch تلقائياً بصلاحيات المسؤول عند فتحه ليدعم جميع البرامج (بما فيها تطبيقات الأدمن مثل Visual Studio و AutoCAD) وليكتشف كافة التطبيقات المثبّتة.",
-    adminBadge: "مسؤول",
-    save: "حفظ الإعدادات",
     defaultOption: "افتراضي",
-    aiOption: "✨ ذكاء اصطناعي",
-    smartAlertTitle: "وضع التنبيه الذكي",
-    smartAlertBadge: "الأهم · يطبّق على كل البرامج",
-    smartAlertOn: "مفعّل الآن على كل البرامج",
-    smartAlertOff: "غير مفعّل",
-    smartAlertDesc:
-      "يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ للتحويل، أو Space للإلغاء، أو انقر Shift ⇧ لحفظ الكلمة في الذاكرة الذكية نهائياً.",
-    smartAlertEnabledToast:
-      "🔔 تم تفعيل وضع التنبيه الذكي على جميع برامج النظام!",
-    smartAlertDisabledToast: "تم إيقاف وضع التنبيه الذكي",
-    smartMemoryActivePill: "🧠 الذاكرة الذكية نشطة",
-    smartMemoryCountPill: (n) => `🧠 الذاكرة الذكية: ${n} محفوظة`,
-    settingSmartMemory: "الذاكرة الذكية المتعلّمة (Smart Memory)",
-    settingSmartMemoryStatus: (n) =>
-      n > 0
-        ? `تعلّمت ${n} كلمة مخصّصة من أسلوب كتابتك ونقرات Shift`
-        : "تتأقلم تلقائياً مع أسلوبك عند إلغاء التصحيح أو نقر Shift",
     clearMemoryBtn: "مسح الكل",
-    manageMemoryBtn: "إدارة الكلمات",
-    memoryModalTitle: "🧠 إدارة الذاكرة الذكية",
-    memoryAddPlaceholder: "أضف كلمة جديدة لن يصحّحها النظام أبداً...",
-    memorySearchPlaceholder: "ابحث داخل الكلمات المحفوظة...",
-    memoryScriptAuto: "تلقائي",
-    memoryAddBtn: "إضافة",
-    doneBtn: "تم",
     memoryEmpty: "لا توجد كلمات محفوظة في الذاكرة الذكية بعد.",
     memoryNoMatches: "لا توجد كلمات مطابقة للبحث.",
     memoryWordAdded: (w) => `تمت إضافة "${w}" إلى الذاكرة الذكية ✓`,
@@ -66,9 +20,9 @@ const I18N = {
     memoryStatusLocked: "مثبّتة 🔒",
     memoryStatusLearning: "قيد التعلّم",
     memoryClearedToast: "تم مسح الكلمات المحفوظة في الذاكرة الذكية",
-    settingUpdates: "التحديثات التلقائية",
-    settingUpdatesDesc: "يفحص إصدارات GitHub تلقائياً فور الاتصال بالإنترنت",
-    checkUpdateBtn: "فحص التحديثات",
+    confirmClearMemory: "هل تريد حذف كل الكلمات المحفوظة في الذاكرة الذكية؟",
+    confirmDelete: "حذف",
+    cancelAction: "إلغاء",
     checkingUpdates: "جاري التحقق من وجود تحديثات...",
     upToDateToast: (v) => `أنت على أحدث إصدار بالفعل (v${v}) ✓`,
     justUpdatedToast: (v) => `🎉 تم تحديث KeySwitch بنجاح إلى الإصدار v${v}!`,
@@ -80,75 +34,21 @@ const I18N = {
     updateLaterBtn: "لاحقاً",
     downloadingUpdate: "جاري تحميل التحديث من GitHub...",
     installingUpdate: "اكتمل التحميل! جاري التثبيت وإعادة التشغيل...",
-    globalAiBtn: "✨ ذكاء اصطناعي شامل (أوفلاين)",
-    globalAiEnabledToast: "تم تفعيل الذكاء الاصطناعي الشامل لكل البرامج (يعمل 100% أوفلاين)",
-    globalAiDisabledToast: "تم إيقاف الذكاء الاصطناعي الشامل والاعتماد على قواعد التطبيقات",
-    aiTooltip: "يتعرف تلقائياً على النص المكتوب بالخطأ ويعدّله للغة الأخرى ويقلب الكيبورد فوراً",
-    aiDefaultGlobal: "✨ الذكاء الاصطناعي التلقائي (تصحيح وتبديل ذكي)",
-    runningBadge: "يعمل الآن",
     ruleSaved: (name, lang) => `تم ضبط ${name} ← ${lang}`,
     ruleCleared: (name) => `تمت إعادة ${name} للوضع الافتراضي`,
-    settingsSaved: "تم حفظ الإعدادات بنجاح",
     refreshed: "تم تحديث قائمة التطبيقات",
     addedCustom: (name) => `تمت إضافة ${name} بنجاح`,
-    activePrefix: "النشط:",
   },
   en: {
-    subtitle: "Smart Keyboard Language Switching System",
-    waitingWindow: "Waiting for window switch...",
     statusActive: "Active",
     statusPaused: "Paused",
-    statTotal: "Total Apps",
-    statConfigured: "Configured",
-    statRunning: "Running Now",
-    statLayouts: "Installed Keyboard Layouts",
-    searchPlaceholder: "Search apps... (e.g. Visual Studio, Photoshop, AutoCAD)",
     filterAll: "All",
-    filterConfigured: "Configured",
-    filterRunning: "Running",
-    addCustom: "Add App (.exe)",
-    refresh: "Refresh",
-    loading: "Scanning installed applications...",
     empty: "No matching applications found.",
     footerHint: "Closing this window minimizes KeySwitch to the System Tray so it keeps running in the background.",
-    settingsTitle: "KeySwitch Settings",
     settingStartup: "Start with Windows",
-    settingStartupDesc: "Launch KeySwitch automatically when you sign in",
     settingMinimized: "Start minimized to Tray",
-    settingMinimizedDesc: "Hide the dashboard on launch and run quietly in the background",
-    settingDefaultLang: "Unconfigured Apps",
-    settingDefaultLangDesc: "Behavior when switching to an app without a rule",
-    keepCurrent: "Keep current language (no change)",
-    adminNoteTitle: "Administrator Mode:",
-    adminNoteDesc: "KeySwitch automatically runs with Administrator privileges on launch so it can detect and switch keyboard layouts across all apps, including elevated tools.",
-    adminBadge: "Admin",
-    save: "Save Settings",
     defaultOption: "Default",
-    aiOption: "✨ Smart AI",
-    smartAlertTitle: "Smart Alert Mode",
-    smartAlertBadge: "Flagship · Applies to All Apps",
-    smartAlertOn: "Active Across All Apps",
-    smartAlertOff: "Off",
-    smartAlertDesc:
-      "Detects wrong-keyboard typing in real time and shows a frosted-glass prompt: press Enter ↵ to convert, Space to dismiss, or tap Shift ⇧ to save the word to Smart Memory forever.",
-    smartAlertEnabledToast:
-      "🔔 Smart Alert Mode enabled globally across all apps!",
-    smartAlertDisabledToast: "Smart Alert Mode disabled",
-    smartMemoryActivePill: "🧠 Smart Memory Active",
-    smartMemoryCountPill: (n) => `🧠 Smart Memory: ${n} learned`,
-    settingSmartMemory: "Adaptive Smart Memory",
-    settingSmartMemoryStatus: (n) =>
-      n > 0
-        ? `Learned ${n} custom words from your style & Shift pins`
-        : "Adapts automatically when you dismiss alerts or tap Shift",
     clearMemoryBtn: "Clear All",
-    manageMemoryBtn: "Manage Words",
-    memoryModalTitle: "🧠 Manage Smart Memory",
-    memoryAddPlaceholder: "Add a new word KeySwitch will never auto-correct...",
-    memorySearchPlaceholder: "Search saved words...",
-    memoryScriptAuto: "Auto",
-    memoryAddBtn: "Add",
-    doneBtn: "Done",
     memoryEmpty: "No saved words in Smart Memory yet.",
     memoryNoMatches: "No matching words found.",
     memoryWordAdded: (w) => `Added "${w}" to Smart Memory ✓`,
@@ -157,9 +57,9 @@ const I18N = {
     memoryStatusLocked: "Pinned 🔒",
     memoryStatusLearning: "Learning",
     memoryClearedToast: "Cleared learned words from Smart Memory",
-    settingUpdates: "Automatic Updates",
-    settingUpdatesDesc: "Automatically checks GitHub Releases when internet is available",
-    checkUpdateBtn: "Check for Updates",
+    confirmClearMemory: "Delete all words saved in Smart Memory?",
+    confirmDelete: "Delete",
+    cancelAction: "Cancel",
     checkingUpdates: "Checking GitHub for updates...",
     upToDateToast: (v) => `You are already on the latest version (v${v}) ✓`,
     justUpdatedToast: (v) => `🎉 Successfully updated KeySwitch to v${v}!`,
@@ -171,18 +71,10 @@ const I18N = {
     updateLaterBtn: "Later",
     downloadingUpdate: "Downloading update from GitHub...",
     installingUpdate: "Download complete! Installing & restarting...",
-    globalAiBtn: "✨ Global AI (100% Offline)",
-    globalAiEnabledToast: "Enabled Global Offline AI across all apps",
-    globalAiDisabledToast: "Switched back to per-app rules",
-    aiTooltip: "Automatically detects mistyped text, corrects it into the intended language, and flips the keyboard layout",
-    aiDefaultGlobal: "✨ Smart AI Auto-Correct & Switch",
-    runningBadge: "Running",
     ruleSaved: (name, lang) => `Set ${name} → ${lang}`,
     ruleCleared: (name) => `Reset ${name} to default`,
-    settingsSaved: "Settings saved successfully",
     refreshed: "Application list refreshed",
     addedCustom: (name) => `Added ${name}`,
-    activePrefix: "Active:",
   },
 };
 
@@ -205,7 +97,7 @@ let state = {
   memorySearch: "",
   memoryFilter: "all",
   memoryEditingKey: null,
-  appVersion: "1.1.3",
+  appVersion: "1.2.0",
   availableUpdate: null,
   isUpdating: false,
 };
@@ -224,236 +116,209 @@ function showToast(msg) {
   setTimeout(() => el.remove(), 2600);
 }
 
+const $ = id => document.getElementById(id);
+const each = (selector, fn) => document.querySelectorAll(selector).forEach(fn);
+const tr = text => text.split("|")[state.settings.ui_lang === "en" ? 1 : 0];
+const paths = {
+  apps:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  book:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+  stats:"M4 20V10h3v10zM11 20V4h3v16zM18 20v-7h3v7z",
+  settings:"M3 6h4m4 0h10M3 12h11m4 0h3M3 18h4m4 0h10M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  world:"M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0h20M12 2q-8 10 0 20 8-10 0-20",
+  refresh:"M20 10A8 8 0 1 0 19 16M20 4v6h-6",
+  plus:"M12 4v16M4 12h16",switch:"M3 8h17l-5-5M21 16H4l5 5",
+  bell:"M5 10a7 7 0 0 1 14 0q0 5 2 7H3q2-2 2-7M10 20q2 3 4 0",
+  stars:"M10 4Q9 12 2 13q7 1 8 9 1-8 8-9-7-1-8-9M19 2v6m-3-3h6",
+  undo:"M8 4 3 9l5 5M3 9h11q7 0 7 6t-7 6",
+  clock:"M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M12 6v6l4 2"
+};
+each("[data-icon]", i => {
+  i.setAttribute("aria-hidden","true");
+  i.innerHTML = '<svg viewBox="0 0 24 24"><path d="'+paths[i.dataset.icon]+'"/></svg>';
+});
+
+const isExcluded = exe => state.settings.excluded_apps.some(x => x.toLowerCase() === exe.toLowerCase());
+const mode = () => state.settings.smart_alert_mode ? "alert" : state.settings.default_hkl === "AI" ? "auto" : "switch";
+const fallback = () => state.settings.default_hkl === "AI" ? state.settings.fallback_layout : state.settings.default_hkl;
+const aiLabel = () => tr("تصحيح تلقائي|Auto-correct");
+function languageOptions(select, value, perApp) {
+  select.replaceChildren(new Option(perApp ? t("defaultOption") : tr("إبقاء اللغة الحالية|Keep current language"), ""));
+  if (perApp) select.add(new Option(aiLabel(),"AI"));
+  for (const item of state.layouts) select.add(new Option(item.friendly_name,item.hkl));
+  if (value && !Array.from(select.options).some(o => o.value === value))
+    select.add(new Option(tr("لغة غير متاحة|Unavailable layout"),value));
+  select.value = value || "";
+}
 function applyLanguage() {
-  const isEn = state.settings.ui_lang === "en";
-  document.documentElement.lang = isEn ? "en" : "ar";
-  document.documentElement.dir = isEn ? "ltr" : "rtl";
-  document.getElementById("uiLangBtn").textContent = isEn ? "عربي" : "EN";
-
-  document.querySelectorAll("[data-i18n]").forEach((el) => {
-    const key = el.getAttribute("data-i18n");
-    if (typeof t(key) === "string") {
-      el.textContent = t(key);
-    }
+  const en = state.settings.ui_lang === "en";
+  document.documentElement.lang = en ? "en" : "ar";
+  document.documentElement.dir = en ? "ltr" : "rtl";
+  applyTheme();
+  each("[data-t]", el => el.textContent = tr(el.dataset.t));
+  each("[data-i18n]", el => el.textContent = t(el.dataset.i18n));
+  each("[data-placeholder]", el => el.placeholder = tr(el.dataset.placeholder));
+  each("[data-label],[data-placeholder]", el => {
+    el.title = tr(el.dataset.label || el.dataset.placeholder);
+    el.setAttribute("aria-label", el.title);
   });
-
-  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
-    const key = el.getAttribute("data-i18n-placeholder");
-    el.placeholder = t(key);
+  $("lang").lastElementChild.textContent = en ? "العربية" : "English";
+  $("dismissUpdateCardBtn").title = t("updateLaterBtn");
+  $("status").textContent = t(state.settings.enabled ? "statusActive" : "statusPaused");
+  each("input[type=checkbox],#theme,#alert_position,#alert_size,#sensitivity", el => {
+    el[el.type === "checkbox" ? "checked" : "value"] = state.settings[el.id];
   });
-
-  updateMasterToggleUI();
-  renderActiveWindow();
+  $("sensitivityCopy").replaceChildren(...Array.from($("sensitivity").options,o => o.cloneNode(true)));
+  $("sensitivityCopy").value = state.settings.sensitivity;
+  $("sensitivityHint").textContent = $("sensitivity").title = tr({
+    low:"انتظار أطول واقتراحات أقل للكلمات الملتبسة|Longer pauses and fewer ambiguous suggestions",
+    balanced:"توازن بين سرعة الاستجابة وسياق الكتابة|Balances response speed with typing context",
+    high:"استجابة أسرع قد تزيد التصحيحات الخاطئة|Faster detection may cause more false positives"
+  }[state.settings.sensitivity]);
+  languageOptions($("defaultLayout"),fallback(),false);
+  $("preview").className = state.settings.alert_position+" "+state.settings.alert_size;
+  each("[data-mode]", el => el.setAttribute("aria-pressed",el.dataset.mode === mode()));
   renderApps();
-  if (state.availableUpdate) {
-    renderUpdateUI(false);
-  }
-}
-
-function updateMasterToggleUI() {
-  const enabled = state.settings.enabled;
-  const toggle = document.getElementById("masterToggle");
-  const label = document.getElementById("masterLabel");
-  const dot = document.getElementById("liveDot");
-  const globalAiBtn = document.getElementById("globalAiBtn");
-  const smartBanner = document.getElementById("smartAlertBanner");
-  const smartToggle = document.getElementById("smartAlertToggle");
-  const smartStatePill = document.getElementById("smartAlertStatePill");
-
-  toggle.checked = enabled;
-  label.textContent = enabled ? t("statusActive") : t("statusPaused");
-  dot.classList.toggle("paused", !enabled);
-
-  const isSmartAlert = Boolean(state.settings.smart_alert_mode) && enabled;
-  smartToggle.checked = Boolean(state.settings.smart_alert_mode);
-  smartBanner.classList.toggle("active", isSmartAlert);
-  smartStatePill.textContent = isSmartAlert
-    ? t("smartAlertOn")
-    : t("smartAlertOff");
-
-  const isGlobalAi =
-    Boolean(state.settings.default_hkl) &&
-    state.settings.default_hkl.toUpperCase() === "AI";
-  globalAiBtn.classList.toggle("active", isGlobalAi);
-
+  renderStats();
   renderSmartMemoryUI();
+  renderMemoryModalList();
+  renderUpdateUI(false);
 }
-
-function renderSmartMemoryUI() {
-  const pill = document.getElementById("smartMemoryPill");
-  const count = state.smartMemoryCount || 0;
-  if (pill) {
-    pill.textContent =
-      count > 0 ? t("smartMemoryCountPill")(count) : t("smartMemoryActivePill");
-  }
-  const descEl = document.getElementById("settingSmartMemoryDesc");
-  if (descEl && typeof t("settingSmartMemoryStatus") === "function") {
-    descEl.textContent = t("settingSmartMemoryStatus")(count);
-  }
-}
-
-function renderActiveWindow() {
-  const textEl = document.getElementById("liveText");
-  if (!state.activeWindow) {
-    textEl.textContent = t("waitingWindow");
-    return;
-  }
-  const { exe_name, switched_to_label } = state.activeWindow;
-  if (switched_to_label) {
-    textEl.textContent = `${t("activePrefix")} ${exe_name} → ${switched_to_label}`;
-  } else {
-    textEl.textContent = `${t("activePrefix")} ${exe_name}`;
-  }
-}
-
-function renderStats() {
-  const total = state.apps.length;
-  const configured = state.apps.filter((a) => a.target_hkl).length;
-  const running = state.apps.filter((a) => a.is_running).length;
-
-  document.getElementById("statTotal").textContent = total;
-  document.getElementById("statConfigured").textContent = configured;
-  document.getElementById("statRunning").textContent = running;
-
-  const badges = document.getElementById("installedLayoutsBadges");
-  badges.innerHTML = "";
-  state.layouts.forEach((l) => {
-    const chip = document.createElement("span");
-    chip.className = "layout-chip";
-    chip.textContent = `${l.short_code} · ${l.friendly_name}`;
-    chip.title = `${l.display_name} (${l.hkl})`;
-    badges.appendChild(chip);
+let pendingSave = Promise.resolve();
+function changeSettings(makePatch) {
+  pendingSave = pendingSave.then(async () => {
+    const patch = makePatch();
+    try {
+      state.settings = await invoke("update_settings",{settings:{...state.settings,...patch}});
+    } catch (err) { showToast(String(err)); }
+    applyLanguage();
   });
+  return pendingSave;
 }
+each("input[type=checkbox],#theme,#alert_position,#alert_size,#sensitivity,#sensitivityCopy,#defaultLayout", el => {
+  el.onchange = () => {
+    const value = el.type === "checkbox" ? el.checked : el.value || null;
+    changeSettings(() => {
+      if (el.id === "defaultLayout") return state.settings.default_hkl === "AI" ? {fallback_layout:value} : {default_hkl:value};
+      return {[el.id === "sensitivityCopy" ? "sensitivity" : el.id]:value};
+    });
+  };
+});
+$("lang").onclick = () => changeSettings(() => ({ui_lang:state.settings.ui_lang === "en" ? "ar" : "en"}));
+each("[data-mode]", btn => btn.onclick = () => changeSettings(() => ({
+  smart_alert_mode:btn.dataset.mode === "alert",
+  default_hkl:btn.dataset.mode === "auto" ? "AI" : fallback(),
+  fallback_layout:btn.dataset.mode === "auto" ? fallback() : null
+})));
 
-function getLayoutButtonClass(layout, isActive) {
-  if (!isActive) return "lang-btn";
-  if (layout.short_code === "EN") return "lang-btn active-en";
-  if (layout.short_code === "AR") return "lang-btn active-ar";
-  return "lang-btn active-other";
+function appIcon(app) {
+  const box = document.createElement("div");
+  box.className = "icon";
+  if (app?.icon_base64) {
+    const img = new Image();
+    img.src = app.icon_base64;
+    img.alt = "";
+    box.append(img);
+  } else box.textContent = app?.name?.[0]?.toUpperCase() || "K";
+  return box;
+}
+function renderActiveWindow() {
+  const exe = state.activeWindow?.exe_name;
+  const app = state.apps.find(a => a.exe_name === exe);
+  $("liveIcon").replaceChildren(appIcon(app));
+  $("liveApp").textContent = app?.name || exe || tr("افتح تطبيقًا للبدء|Open an app to start");
+  const target = app?.target_hkl || state.settings.default_hkl;
+  $("liveRule").textContent = !exe ? "—" : isExcluded(exe) ? tr("مستثنى|Excluded") :
+    !state.settings.enabled ? t("statusPaused") : mode() === "alert" ? tr("تنبيه ذكي|Smart alert") :
+    target === "AI" ? aiLabel() : state.layouts.find(l => l.hkl === target)?.friendly_name || tr("بدون تغيير|Unchanged");
+  refreshLanguage();
+}
+async function refreshLanguage() {
+  if (document.hidden || $("apps").hidden) return;
+  const id = await invoke("current_layout").catch(() => null);
+  $("liveLanguage").textContent = state.layouts.find(l => l.primary_lang_id === id)?.friendly_name || "—";
 }
 
 function renderApps() {
-  const container = document.getElementById("appsList");
-  const q = state.search.trim().toLowerCase();
-
-  const filtered = state.apps.filter((app) => {
-    if (state.filter === "configured" && !app.target_hkl) return false;
-    if (state.filter === "running" && !app.is_running) return false;
-    if (q) {
-      return (
-        app.name.toLowerCase().includes(q) ||
-        app.exe_name.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
-  if (filtered.length === 0) {
-    container.innerHTML = `<div class="empty-state">${t("empty")}</div>`;
-    return;
+  renderActiveWindow();
+  const apps = state.apps.slice();
+  for (const name of state.settings.excluded_apps) {
+    if (!apps.some(a => a.exe_name.toLowerCase() === name.toLowerCase()))
+      apps.push({name,exe_name:name});
   }
-
-  const fragment = document.createDocumentFragment();
-
-  filtered.forEach((app) => {
-    const isAiRule =
-      Boolean(app.target_hkl) && app.target_hkl.toUpperCase() === "AI";
-    const row = document.createElement("div");
-    row.className = `app-row${
-      isAiRule ? " configured configured-ai" : app.target_hkl ? " configured" : ""
-    }`;
-
-    // Left/Right App Meta
-    const meta = document.createElement("div");
-    meta.className = "app-meta";
-
-    const iconWrap = document.createElement("div");
-    iconWrap.className = "app-icon";
-    if (app.icon_base64) {
-      const img = document.createElement("img");
-      img.src = app.icon_base64;
-      img.alt = "";
-      iconWrap.appendChild(img);
-    } else {
-      iconWrap.textContent = (app.name[0] || "?").toUpperCase();
-    }
-
-    const info = document.createElement("div");
-    info.className = "app-info";
-
-    const nameLine = document.createElement("div");
-    nameLine.className = "app-name-line";
-
-    const nameEl = document.createElement("span");
-    nameEl.className = "app-name";
-    nameEl.textContent = app.name;
-    nameLine.appendChild(nameEl);
-
-    if (app.is_running) {
-      const badge = document.createElement("span");
-      badge.className = "running-badge";
-      badge.textContent = t("runningBadge");
-      nameLine.appendChild(badge);
-    }
-
-    const exeEl = document.createElement("div");
-    exeEl.className = "app-exe";
-    exeEl.textContent = app.exe_name;
-    exeEl.title = app.exe_path;
-
-    info.appendChild(nameLine);
-    info.appendChild(exeEl);
-    meta.appendChild(iconWrap);
-    meta.appendChild(info);
-
-    // Language Segmented Control
-    const seg = document.createElement("div");
-    seg.className = "lang-segment";
-
-    // Default (no override) button
-    const defBtn = document.createElement("button");
-    defBtn.className = `lang-btn${!app.target_hkl ? " active-default" : ""}`;
-    defBtn.textContent = t("defaultOption");
-    defBtn.addEventListener("click", () => handleSetRule(app, null));
-    seg.appendChild(defBtn);
-
-    // One button per installed Windows keyboard layout (deduplicated by language)
-    state.layouts.forEach((layout) => {
-      const rulePrimary =
-        app.target_hkl && !isAiRule ? parseInt(app.target_hkl, 16) & 0x03ff : 0;
-      const isSelected = Boolean(
-        app.target_hkl &&
-          !isAiRule &&
-          (app.target_hkl.toLowerCase() === layout.hkl.toLowerCase() ||
-            (rulePrimary !== 0 && rulePrimary === layout.primary_lang_id))
-      );
-      const btn = document.createElement("button");
-      btn.className = getLayoutButtonClass(layout, isSelected);
-      btn.textContent = layout.friendly_name;
-      btn.title = layout.display_name;
-      btn.addEventListener("click", () => handleSetRule(app, layout));
-      seg.appendChild(btn);
-    });
-
-    // Smart AI Auto-Switch & Auto-Correct button
-    const aiBtn = document.createElement("button");
-    aiBtn.className = `lang-btn${isAiRule ? " active-ai" : ""}`;
-    aiBtn.textContent = t("aiOption");
-    aiBtn.title = t("aiTooltip");
-    aiBtn.addEventListener("click", () =>
-      handleSetRule(app, { hkl: "AI", friendly_name: t("aiOption") })
-    );
-    seg.appendChild(aiBtn);
-
-    row.appendChild(meta);
-    row.appendChild(seg);
-    fragment.appendChild(row);
+  const groups = {
+    all:apps, configured:apps.filter(a => a.target_hkl && !isExcluded(a.exe_name)),
+    running:apps.filter(a => a.is_running), excluded:apps.filter(a => isExcluded(a.exe_name))
+  };
+  each("[data-filter]", b => {
+    const key = b.dataset.filter;
+    b.textContent = tr({all:"الكل|All",configured:"مضبوطة|Rules",running:"تعمل الآن|Running",excluded:"مستثناة|Excluded"}[key])+" "+groups[key].length;
+    b.classList.toggle("active", key === state.filter);
+    b.setAttribute("aria-pressed",key === state.filter);
   });
-
-  container.innerHTML = "";
-  container.appendChild(fragment);
+  const fragment = document.createDocumentFragment();
+  for (const app of groups[state.filter]) {
+    const exe = app.exe_name;
+    if (!(app.name+" "+exe).toLowerCase().includes(state.search)) continue;
+    const excluded = isExcluded(exe);
+    const row = document.createElement("div");
+    row.className = "row"+(excluded?" excluded":"");
+    row.innerHTML = '<div class="grow"><strong dir="auto"></strong><small dir="ltr"></small></div><select></select><button></button>';
+    row.prepend(appIcon(app));
+    row.querySelector("strong").textContent = app.name;
+    row.querySelector("small").textContent = exe;
+    row.querySelector(".grow").title = app.exe_path || exe;
+    if (app.is_running) row.querySelector(".icon").classList.add("running");
+    const sel = row.querySelector("select");
+    languageOptions(sel,app.target_hkl,true);
+    sel.disabled = excluded;
+    sel.setAttribute("aria-label",tr("قاعدة |Rule for ")+app.name);
+    sel.onchange = () => handleSetRule(app,sel.value === "AI" ? {hkl:"AI",friendly_name:aiLabel()} : state.layouts.find(l => l.hkl === sel.value));
+    const btn = row.querySelector("button");
+    btn.textContent = excluded ? tr("استعادة|Restore") : tr("استثناء|Exclude");
+    btn.title = (excluded ? tr("إعادة تفعيل |Restore ") : tr("إيقاف التبديل والتصحيح والتنبيهات لكل ملف باسم |Disable switching, alerts and correction for every file named "))+exe;
+    btn.setAttribute("aria-label",btn.textContent+" "+exe);
+    btn.onclick = () => changeSettings(() => ({
+      excluded_apps:excluded ? state.settings.excluded_apps.filter(x => x.toLowerCase() !== exe.toLowerCase()) :
+        [...new Set([...state.settings.excluded_apps,exe])]
+    }));
+    fragment.append(row);
+  }
+  if (!fragment.childElementCount) {
+    const empty = document.createElement("p");
+    empty.textContent = state.filter === "excluded" && !state.search ? tr("لا توجد استثناءات. اختر «استثناء» بجوار أي تطبيق.|Select Exclude next to an app to add it here.") : t("empty");
+    fragment.append(empty);
+  }
+  $("appsList").replaceChildren(fragment);
 }
+$("search").oninput = e => {state.search=e.target.value.trim().toLowerCase();renderApps();};
+each("[data-filter]",btn => btn.onclick = () => {state.filter=btn.dataset.filter;renderApps();$("appsList").scrollTop=0;});
+$("refreshBtn").onclick = refreshApps;
+$("addCustomBtn").onclick = addCustomApp;
+function renderStats() {
+  const usage = state.usage;
+  const total = usage.automatic + usage.confirmed;
+  $("total").textContent = total;
+  for(const key of ["automatic","confirmed","undone"]) $(key).textContent = usage[key];
+  $("autoBar").max = $("confirmBar").max = total || 1;
+  $("autoBar").value = usage.automatic;
+  $("confirmBar").value = usage.confirmed;
+  const seconds = Math.round(usage.characters/4);
+  $("saved").textContent = seconds < 60 ? seconds+tr(" ث| sec") : Math.round(seconds/60)+tr(" د| min");
+}
+function renderSmartMemoryUI() {
+  $("count").textContent = state.smartMemoryCount;
+  $("count").title = tr("الكلمات المثبّتة|Protected words");
+}
+async function loadWords() {
+  try {syncSmartMemoryEntries(await invoke("get_smart_memory_entries"));}
+  catch(err) {showToast(String(err));}
+}
+each("[data-page]",btn => btn.onclick = () => {
+  each("[data-page]",item => item.classList.toggle("active",item === btn));
+  each("main section",section => section.hidden = section.id !== btn.dataset.page);
+  if (!$("memory").hidden) loadWords();
+  if (!$("apps").hidden) refreshLanguage();
+});
 
 async function handleSetRule(app, layout) {
   const newHkl = layout ? layout.hkl : null;
@@ -474,6 +339,7 @@ async function handleSetRule(app, layout) {
       showToast(t("ruleCleared")(app.name));
     }
   } catch (err) {
+    renderApps();
     showToast(`Error: ${err}`);
   }
 }
@@ -499,64 +365,23 @@ async function addCustomApp() {
     const exePath = typeof selected === "string" ? selected : selected.path;
     if (!exePath) return;
 
-    // Default to English if installed, otherwise first layout
-    const enLayout =
-      state.layouts.find((l) => l.short_code === "EN") || state.layouts[0];
     const entry = await invoke("add_custom_app", {
       exePath,
-      targetHkl: enLayout ? enLayout.hkl : null,
+      targetHkl: null,
     });
 
     // Replace or prepend in list
     const idx = state.apps.findIndex((a) => a.exe_name === entry.exe_name);
     if (idx >= 0) {
-      state.apps[idx] = entry;
-    } else {
-      state.apps.unshift(entry);
+      entry.target_hkl = state.apps.splice(idx, 1)[0].target_hkl;
     }
+    state.apps.unshift(entry);
+    state.search = $('search').value = '';
+    state.filter = 'all';
+    $('appsList').scrollTop = 0;
     renderStats();
     renderApps();
     showToast(t("addedCustom")(entry.name));
-  } catch (err) {
-    showToast(`Error: ${err}`);
-  }
-}
-
-function openSettingsModal() {
-  document.getElementById("settingStartup").checked =
-    state.settings.start_with_windows;
-  document.getElementById("settingMinimized").checked =
-    state.settings.start_minimized;
-
-  const select = document.getElementById("settingDefaultHkl");
-  select.innerHTML = "";
-  const keepOpt = document.createElement("option");
-  keepOpt.value = "";
-  keepOpt.textContent = t("keepCurrent");
-  select.appendChild(keepOpt);
-
-  const aiGlobalOpt = document.createElement("option");
-  aiGlobalOpt.value = "AI";
-  aiGlobalOpt.textContent = t("aiDefaultGlobal");
-  select.appendChild(aiGlobalOpt);
-
-  state.layouts.forEach((l) => {
-    const opt = document.createElement("option");
-    opt.value = l.hkl;
-    opt.textContent = `${l.friendly_name} (${l.display_name})`;
-    select.appendChild(opt);
-  });
-
-  select.value = state.settings.default_hkl || "";
-  renderSmartMemoryUI();
-  document.getElementById("settingsModal").hidden = false;
-}
-
-async function saveSettings(newSettings, silent = false) {
-  try {
-    state.settings = await invoke("update_settings", { settings: newSettings });
-    updateMasterToggleUI();
-    if (!silent) showToast(t("settingsSaved"));
   } catch (err) {
     showToast(`Error: ${err}`);
   }
@@ -567,6 +392,11 @@ async function bootstrap() {
     const payload = await invoke("get_initial_state");
     state.appVersion = payload.app_version || "1.1.0";
     state.settings = payload.settings;
+    state.usage = payload.usage;
+    $("aboutVersion").textContent = "v"+state.appVersion;
+    $("publisher").textContent = payload.store_build ? "HamoudKJ.Dev" : "Hamoud Al-Jowlahi";
+    $("checkUpdateManualBtn").hidden = payload.store_build;
+    $("storeUpdates").hidden = !payload.store_build;
     state.layouts = payload.layouts;
     state.apps = payload.apps;
     state.activeWindow = payload.active_window;
@@ -579,6 +409,8 @@ async function bootstrap() {
 
     renderStats();
     applyLanguage();
+    await invoke("dashboard_ready");
+    setInterval(refreshLanguage,1000);
 
     if (payload.just_updated_to) {
       showToast(t("justUpdatedToast")(payload.just_updated_to));
@@ -587,7 +419,10 @@ async function bootstrap() {
       renderUpdateUI(true);
     }
   } catch (err) {
-    document.getElementById("appsList").innerHTML = `<div class="empty-state">Error: ${err}</div>`;
+    const message = document.createElement("div");
+    message.className = "empty-state";
+    message.textContent = `Error: ${err}`;
+    document.getElementById("appsList").replaceChildren(message);
   }
 
   // Listen to live active window updates from Rust Win32 hook
@@ -596,22 +431,28 @@ async function bootstrap() {
     renderActiveWindow();
   });
 
+  await listen('usage-updated', e => {state.usage=e.payload;renderStats();}, {target:'main'});
   // Listen to Tray toggle updates
   await listen("settings-updated", (event) => {
     state.settings = event.payload;
-    updateMasterToggleUI();
+    applyLanguage();
   });
 
   // Listen to Smart Memory learning updates
   await listen("smart-memory-updated", (event) => {
     state.smartMemoryCount = Number(event.payload) || 0;
     renderSmartMemoryUI();
+    if (!$('memory').hidden && !state.memoryEditingKey) loadWords();
   });
 
   // Listen to automatic GitHub Release update notifications
   await listen("update-available", (event) => {
     state.availableUpdate = event.payload;
     renderUpdateUI(true);
+  });
+  await listen("update-unavailable", () => {
+    state.availableUpdate = null;
+    renderUpdateUI(false);
   });
 
   // Listen to live self-update download progress
@@ -666,54 +507,11 @@ function renderUpdateUI(openCard = true) {
     card.hidden = false;
   }
 }
-
-// Event Listeners
-document.getElementById("masterToggle").addEventListener("change", (e) => {
-  const updated = { ...state.settings, enabled: e.target.checked };
-  saveSettings(updated, true);
-});
-
-async function setSmartAlertMode(nextVal) {
-  const updated = {
-    ...state.settings,
-    enabled: nextVal ? true : state.settings.enabled,
-    smart_alert_mode: nextVal,
-  };
-  await saveSettings(updated, true);
-  showToast(
-    nextVal ? t("smartAlertEnabledToast") : t("smartAlertDisabledToast")
-  );
-}
-
-document.getElementById("smartAlertToggle").addEventListener("change", (e) => {
-  setSmartAlertMode(e.target.checked);
-});
-
-document.getElementById("smartAlertBanner").addEventListener("click", (e) => {
-  if (e.target.closest(".smart-alert-switch") || e.target.closest(".smart-memory-pill")) return;
-  const toggle = document.getElementById("smartAlertToggle");
-  toggle.checked = !toggle.checked;
-  setSmartAlertMode(toggle.checked);
-});
-
 function syncSmartMemoryEntries(entries) {
   state.smartMemoryEntries = Array.isArray(entries) ? entries : [];
   state.smartMemoryCount = state.smartMemoryEntries.filter((e) => e.locked).length;
   renderSmartMemoryUI();
   renderMemoryModalList();
-}
-
-async function openSmartMemoryModal() {
-  document.getElementById("settingsModal").hidden = true;
-  document.getElementById("smartMemoryModal").hidden = false;
-  state.memoryEditingKey = null;
-  try {
-    const entries = await invoke("get_smart_memory_entries");
-    syncSmartMemoryEntries(entries);
-  } catch (err) {
-    showToast(`Error: ${err}`);
-  }
-  document.getElementById("memoryAddInput").focus();
 }
 
 function renderMemoryModalList() {
@@ -761,12 +559,12 @@ function renderMemoryModalList() {
       const saveBtn = document.createElement("button");
       saveBtn.type = "button";
       saveBtn.className = "memory-action-btn save";
-      saveBtn.textContent = "✓";
+      saveBtn.textContent = tr("حفظ|Save");
 
       const cancelBtn = document.createElement("button");
       cancelBtn.type = "button";
       cancelBtn.className = "memory-action-btn";
-      cancelBtn.textContent = "✕";
+      cancelBtn.textContent = t("cancelAction");
 
       const commitEdit = async () => {
         const nextWord = editInput.value.trim();
@@ -831,8 +629,7 @@ function renderMemoryModalList() {
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.className = "memory-action-btn";
-      editBtn.textContent = "✏️";
-      editBtn.title = "تعديل";
+      editBtn.textContent = tr("تعديل|Edit");
       editBtn.addEventListener("click", () => {
         state.memoryEditingKey = item.key;
         renderMemoryModalList();
@@ -841,8 +638,7 @@ function renderMemoryModalList() {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "memory-action-btn delete";
-      delBtn.textContent = "🗑️";
-      delBtn.title = "حذف";
+      delBtn.textContent = tr("حذف|Delete");
       delBtn.addEventListener("click", async () => {
         try {
           const entries = await invoke("delete_smart_memory_word", {
@@ -888,22 +684,6 @@ async function handleAddMemoryWord() {
   }
 }
 
-document.getElementById("smartMemoryPill").addEventListener("click", (e) => {
-  e.stopPropagation();
-  openSmartMemoryModal();
-});
-document.getElementById("manageSmartMemoryBtn").addEventListener("click", openSmartMemoryModal);
-document.getElementById("closeMemoryModalBtn").addEventListener("click", () => {
-  document.getElementById("smartMemoryModal").hidden = true;
-});
-document.getElementById("memoryDoneBtn").addEventListener("click", () => {
-  document.getElementById("smartMemoryModal").hidden = true;
-});
-document.getElementById("smartMemoryModal").addEventListener("click", (e) => {
-  if (e.target.id === "smartMemoryModal") {
-    document.getElementById("smartMemoryModal").hidden = true;
-  }
-});
 document.getElementById("memoryAddBtn").addEventListener("click", handleAddMemoryWord);
 document.getElementById("memoryAddInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleAddMemoryWord();
@@ -922,68 +702,27 @@ document.querySelectorAll("[data-mem-filter]").forEach((btn) => {
     renderMemoryModalList();
   });
 });
-document.getElementById("memoryClearAllBtn").addEventListener("click", async () => {
+async function clearSmartMemory(event) {
+  const button = event.currentTarget;
+  button.disabled = true;
   try {
+    const confirmed = await window.__TAURI__.dialog.ask(t("confirmClearMemory"), {
+      title: "KeySwitch",
+      kind: "warning",
+      okLabel: t("confirmDelete"),
+      cancelLabel: t("cancelAction"),
+    });
+    if (!confirmed) return;
     await invoke("clear_smart_memory");
     syncSmartMemoryEntries([]);
     showToast(t("memoryClearedToast"));
   } catch (err) {
     showToast(`Error: ${err}`);
+  } finally {
+    button.disabled = false;
   }
-});
-
-document.getElementById("globalAiBtn").addEventListener("click", async () => {
-  const isCurrentlyGlobalAi =
-    Boolean(state.settings.default_hkl) &&
-    state.settings.default_hkl.toUpperCase() === "AI";
-  const updated = {
-    ...state.settings,
-    enabled: true,
-    default_hkl: isCurrentlyGlobalAi ? null : "AI",
-  };
-  await saveSettings(updated, true);
-  showToast(
-    isCurrentlyGlobalAi ? t("globalAiDisabledToast") : t("globalAiEnabledToast")
-  );
-});
-
-document.getElementById("uiLangBtn").addEventListener("click", () => {
-  const nextLang = state.settings.ui_lang === "en" ? "ar" : "en";
-  const updated = { ...state.settings, ui_lang: nextLang };
-  state.settings = updated;
-  applyLanguage();
-  saveSettings(updated, true);
-});
-
-const searchInput = document.getElementById("searchInput");
-const clearSearchBtn = document.getElementById("clearSearchBtn");
-searchInput.addEventListener("input", (e) => {
-  state.search = e.target.value;
-  clearSearchBtn.hidden = !state.search;
-  renderApps();
-});
-clearSearchBtn.addEventListener("click", () => {
-  state.search = "";
-  searchInput.value = "";
-  clearSearchBtn.hidden = true;
-  renderApps();
-});
-
-document.querySelectorAll(".filter-pills .pill").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document
-      .querySelectorAll(".filter-pills .pill")
-      .forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    state.filter = btn.getAttribute("data-filter");
-    renderApps();
-  });
-});
-
-document.getElementById("refreshBtn").addEventListener("click", refreshApps);
-document.getElementById("addCustomBtn").addEventListener("click", addCustomApp);
-document.getElementById("settingsBtn").addEventListener("click", openSettingsModal);
-
+}
+document.getElementById("memoryClearAllBtn").addEventListener("click", clearSmartMemory);
 document.getElementById("topUpdateBtn").addEventListener("click", () => {
   renderUpdateUI(true);
 });
@@ -1025,44 +764,22 @@ document
       const info = await invoke("check_for_updates");
       if (info) {
         state.availableUpdate = info;
-        document.getElementById("settingsModal").hidden = true;
+
         renderUpdateUI(true);
       } else {
+        state.availableUpdate = null;
+        renderUpdateUI(false);
         showToast(t("upToDateToast")(state.appVersion));
       }
     } catch (err) {
       showToast(`${err}`);
     }
   });
-document
-  .getElementById("clearSmartMemoryBtn")
-  .addEventListener("click", async () => {
-    try {
-      state.smartMemoryCount = await invoke("clear_smart_memory");
-      renderSmartMemoryUI();
-      showToast(t("memoryClearedToast"));
-    } catch (err) {
-      showToast(`Error: ${err}`);
-    }
-  });
-document.getElementById("closeSettingsBtn").addEventListener("click", () => {
-  document.getElementById("settingsModal").hidden = true;
-});
-document.getElementById("settingsModal").addEventListener("click", (e) => {
-  if (e.target.id === "settingsModal") {
-    document.getElementById("settingsModal").hidden = true;
-  }
-});
-document.getElementById("saveSettingsBtn").addEventListener("click", async () => {
-  const defaultVal = document.getElementById("settingDefaultHkl").value;
-  const updated = {
-    ...state.settings,
-    start_with_windows: document.getElementById("settingStartup").checked,
-    start_minimized: document.getElementById("settingMinimized").checked,
-    default_hkl: defaultVal ? defaultVal : null,
-  };
-  await saveSettings(updated);
-  document.getElementById("settingsModal").hidden = true;
-});
 
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const theme = state.settings.theme;
+  document.documentElement.dataset.theme = theme === "system" ? (systemDark.matches ? "dark" : "light") : theme;
+}
+systemDark.onchange = applyTheme;
 bootstrap();

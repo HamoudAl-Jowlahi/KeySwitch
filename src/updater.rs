@@ -1,17 +1,13 @@
 use crate::models::{UpdateInfoPayload, UpdateProgressPayload};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
-use std::fs::{self, File};
-use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
     WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
@@ -22,7 +18,9 @@ use windows::Win32::Networking::WinHttp::{
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const GITHUB_API_HOST: &str = "api.github.com";
 const GITHUB_LATEST_PATH: &str = "/repos/HamoudAl-Jowlahi/KeySwitch/releases/latest";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const RELEASE_DOWNLOAD_PREFIX: &str = "/HamoudAl-Jowlahi/KeySwitch/releases/download";
+const MAX_RELEASE_METADATA_BYTES: usize = 2 * 1024 * 1024;
+const MAX_UPDATE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct UpdateState {
@@ -54,6 +52,7 @@ struct GithubAsset {
     browser_download_url: String,
     #[serde(default)]
     size: u64,
+    digest: Option<String>,
 }
 
 fn to_wide_null(s: &str) -> Vec<u16> {
@@ -62,36 +61,23 @@ fn to_wide_null(s: &str) -> Vec<u16> {
 
 /// Parses a semantic version string like `"v1.2.3"` or `"1.1.0"` into `(major, minor, patch)`.
 pub fn parse_semver(ver: &str) -> Option<(u32, u32, u32)> {
-    let clean = ver
-        .trim()
-        .trim_start_matches('v')
-        .trim_start_matches('V')
-        .split('-')
-        .next()?
-        .trim();
+    let clean = ver.strip_prefix(['v', 'V']).unwrap_or(ver);
     let mut parts = clean.split('.');
-    let major = parts.next()?.parse::<u32>().ok()?;
-    let minor = parts.next().unwrap_or("0").parse::<u32>().ok()?;
-    let patch = parts.next().unwrap_or("0").parse::<u32>().ok()?;
-    Some((major, minor, patch))
+    let mut number = || {
+        let part = parts.next()?;
+        if !part.bytes().all(|b| b.is_ascii_digit()) || (part.len() > 1 && part.starts_with('0')) {
+            return None;
+        }
+        part.parse::<u32>().ok()
+    };
+    let version = (number()?, number()?, number()?);
+    parts.next().is_none().then_some(version)
 }
 
 pub fn is_newer_version(current: &str, candidate: &str) -> bool {
     match (parse_semver(current), parse_semver(candidate)) {
         (Some(cur), Some(cand)) => cand > cur,
         _ => false,
-    }
-}
-
-/// Parses an `https://host/path` URL into `(host, path_and_query)`.
-fn split_https_url(url: &str) -> Option<(String, String)> {
-    let rest = url
-        .trim()
-        .strip_prefix("https://")
-        .or_else(|| url.trim().strip_prefix("HTTPS://"))?;
-    match rest.find('/') {
-        Some(idx) => Some((rest[..idx].to_string(), rest[idx..].to_string())),
-        None => Some((rest.to_string(), "/".to_string())),
     }
 }
 
@@ -112,6 +98,7 @@ fn winhttp_get_bytes<F>(
     path: &str,
     accept_header: &str,
     timeout_ms: i32,
+    max_bytes: usize,
     mut on_progress: F,
 ) -> Result<Vec<u8>, String>
 where
@@ -200,7 +187,10 @@ where
             0
         };
 
-        let mut body: Vec<u8> = Vec::with_capacity((total_bytes as usize).min(12 * 1024 * 1024));
+        if total_bytes > max_bytes as u64 {
+            return Err("حجم استجابة التحديث يتجاوز الحد المسموح".to_string());
+        }
+        let mut body = Vec::with_capacity(total_bytes as usize);
         loop {
             let mut avail: u32 = 0;
             WinHttpQueryDataAvailable(request, &mut avail)
@@ -220,6 +210,9 @@ where
             .map_err(|_| "حدث خطأ أثناء قراءة بيانات التحديث".to_string())?;
             if read_bytes == 0 {
                 break;
+            }
+            if body.len() + read_bytes as usize > max_bytes {
+                return Err("حجم استجابة التحديث يتجاوز الحد المسموح".to_string());
             }
             body.extend_from_slice(&chunk[..read_bytes as usize]);
             on_progress(body.len() as u64, total_bytes);
@@ -244,13 +237,22 @@ fn parse_github_release_json(json_bytes: &[u8], current_ver: &str) -> Result<Opt
     let exe_asset = rel
         .assets
         .iter()
-        .find(|a| a.name.eq_ignore_ascii_case("KeySwitch.exe"))
-        .or_else(|| {
-            rel.assets
-                .iter()
-                .find(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
-        })
+        .find(|a| a.name == "KeySwitch.exe")
         .ok_or_else(|| "لم يتم العثور على ملف KeySwitch.exe في الإصدار الجديد".to_string())?;
+
+    let download_path = format!("{RELEASE_DOWNLOAD_PREFIX}/{}/KeySwitch.exe", rel.tag_name);
+    if exe_asset.browser_download_url != format!("https://github.com{download_path}")
+        || !(500_000..=MAX_UPDATE_BYTES as u64).contains(&exe_asset.size)
+    {
+        return Err("رابط ملف التحديث أو حجمه غير صالح".to_string());
+    }
+    let asset_sha256 = exe_asset
+        .digest
+        .as_deref()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| "بصمة SHA-256 لملف التحديث غير متوفرة أو غير صالحة".to_string())?
+        .to_ascii_lowercase();
 
     let clean_ver = rel
         .tag_name
@@ -283,6 +285,7 @@ fn parse_github_release_json(json_bytes: &[u8], current_ver: &str) -> Result<Opt
         download_url: exe_asset.browser_download_url.clone(),
         html_url: rel.html_url,
         asset_size: exe_asset.size,
+        asset_sha256,
     }))
 }
 
@@ -293,25 +296,24 @@ pub fn check_github_for_update_once() -> Result<Option<UpdateInfoPayload>, Strin
         GITHUB_LATEST_PATH,
         "application/vnd.github+json",
         10_000,
+        MAX_RELEASE_METADATA_BYTES,
         |_, _| {},
     )?;
     parse_github_release_json(&bytes, APP_VERSION)
 }
 
-/// Cleans up any leftover `.old_ver.exe` or `.update.tmp` files right after a self-update restart!
-pub fn cleanup_leftover_update_files() {
-    let Ok(cur_exe) = std::env::current_exe() else {
-        return;
-    };
-    let Some(parent) = cur_exe.parent() else {
-        return;
-    };
-    for name in ["KeySwitch.old_ver.exe", "KeySwitch.update.tmp"] {
-        let p = parent.join(name);
-        if p.exists() {
-            let _ = fs::remove_file(&p);
-        }
+fn verify_download(bytes: &[u8], update: &UpdateInfoPayload) -> Result<(), String> {
+    if bytes.len() as u64 != update.asset_size || !bytes.starts_with(b"MZ") {
+        return Err("حجم ملف التحديث أو تنسيقه غير صالح".to_string());
     }
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if digest != update.asset_sha256 {
+        return Err("بصمة SHA-256 لا تطابق ملف التحديث".to_string());
+    }
+    Ok(())
 }
 
 /// Downloads the latest `KeySwitch.exe`, atomically swaps the running executable, and restarts KeySwitch immediately!
@@ -326,13 +328,13 @@ pub fn download_and_install_update(
             .lock()
             .map_err(|e| e.to_string())?;
         if *dl {
-            return Ok(());
+            return Err("تحميل التحديث جارٍ بالفعل".to_string());
         }
         *dl = true;
     }
 
     let result = (|| -> Result<(), String> {
-        let (host, path) = split_https_url(&update.download_url)
+        let path = update.download_url.strip_prefix("https://github.com/")
             .ok_or_else(|| "رابط التحميل غير صالح".to_string())?;
 
         let expected_total = update.asset_size;
@@ -349,10 +351,11 @@ pub fn download_and_install_update(
         );
 
         let exe_bytes = winhttp_get_bytes(
-            &host,
-            &path,
+            "github.com",
+            &format!("/{path}"),
             "application/octet-stream",
             45_000,
+            expected_total as usize,
             |downloaded, header_total| {
                 let total = if header_total > 0 {
                     header_total
@@ -379,10 +382,7 @@ pub fn download_and_install_update(
             },
         )?;
 
-        // Verify valid Windows PE executable ("MZ" header & realistic binary size > 500 KB)
-        if exe_bytes.len() < 500_000 || &exe_bytes[0..2] != b"MZ" {
-            return Err("الملف المحمّل غير مكتمل، يرجى المحاولة مرة أخرى".to_string());
-        }
+        verify_download(&exe_bytes, &update)?;
 
         let _ = app_handle.emit(
             "update-download-progress",
@@ -394,44 +394,8 @@ pub fn download_and_install_update(
             },
         );
 
-        let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let parent = cur_exe
-            .parent()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-
-        let tmp_path = parent.join("KeySwitch.update.tmp");
-        let old_path = parent.join("KeySwitch.old_ver.exe");
-
-        let _ = fs::remove_file(&tmp_path);
-        let _ = fs::remove_file(&old_path);
-
-        {
-            let mut f = File::create(&tmp_path)
-                .map_err(|e| format!("تعذّر حفظ ملف التحديث المؤقت: {}", e))?;
-            f.write_all(&exe_bytes)
-                .map_err(|e| format!("تعذّر كتابة التحديث: {}", e))?;
-            f.sync_all().map_err(|e| e.to_string())?;
-        }
-
-        // Atomic NTFS in-place rename of running executable + immediate restart!
-        fs::rename(&cur_exe, &old_path)
-            .map_err(|e| format!("تعذّر تحضير الملف التنفيذي للتحديث: {}", e))?;
-
-        if let Err(e) = fs::rename(&tmp_path, &cur_exe) {
-            let _ = fs::rename(&old_path, &cur_exe);
-            return Err(format!("تعذّر استبدال الملف التنفيذي: {}", e));
-        }
-
-        let _ = Command::new(&cur_exe)
-            .arg("--no-relocate")
-            .arg("--just-updated")
-            .arg(&update.latest_version)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
-
-        thread::sleep(Duration::from_millis(120));
-        std::process::exit(0);
+        crate::upgrade::launch_download(&exe_bytes, &update.latest_version)?;
+        Ok(())
     })();
 
     if result.is_err() {
@@ -474,7 +438,12 @@ pub fn start_background_update_watcher(app_handle: AppHandle, update_state: Arc<
                     thread::sleep(Duration::from_secs(30 * 60));
                 }
                 Ok(None) => {
-                    // Connected to internet and already on the latest version: re-check quietly in 30 minutes
+                    last_notified_version = None;
+                    if let Ok(mut guard) = update_state.latest_update.lock() {
+                        if guard.take().is_some() {
+                            let _ = app_handle.emit("update-unavailable", ());
+                        }
+                    }
                     thread::sleep(Duration::from_secs(30 * 60));
                 }
                 Err(_) => {
@@ -485,9 +454,6 @@ pub fn start_background_update_watcher(app_handle: AppHandle, update_state: Arc<
         }
     });
 }
-
-#[allow(dead_code)]
-fn _keep_pwstr(_p: PWSTR) {}
 
 #[cfg(test)]
 mod tests {
@@ -500,6 +466,9 @@ mod tests {
         assert!(is_newer_version("1.1.0", "2.0.0"));
         assert!(!is_newer_version("1.1.0", "v1.1.0"));
         assert!(!is_newer_version("1.2.0", "v1.1.9"));
+        for invalid in ["v2.0", "v02.0.0", "v2.0.0.1", "v2.0.0-rc.1", "v2.0.0/next"] {
+            assert!(!is_newer_version("1.2.0", invalid));
+        }
     }
 
     #[test]
@@ -515,7 +484,8 @@ mod tests {
                 {
                     "name": "KeySwitch.exe",
                     "browser_download_url": "https://github.com/HamoudAl-Jowlahi/KeySwitch/releases/download/v1.2.0/KeySwitch.exe",
-                    "size": 8120000
+                    "size": 8120000,
+                    "digest": "sha256:2151b604e3429bff440b9fbc03eb3617bc2603cda96c95b9bb05277f9ddba255"
                 }
             ]
         }"#;
@@ -528,5 +498,33 @@ mod tests {
 
         // Same version returns None
         assert!(parse_github_release_json(sample, "1.2.0").unwrap().is_none());
+
+        let release = std::str::from_utf8(sample).unwrap();
+        for invalid_release in [
+            release.replace("https://github.com/", "https://example.com/"),
+            release.replace("KeySwitch.exe", "KeySwitch-Setup.exe"),
+            release.replace("sha256:", "unknown:"),
+        ] {
+            assert!(parse_github_release_json(invalid_release.as_bytes(), "1.1.0").is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_update_with_mismatched_bytes_or_size() {
+        let bytes = b"MZ";
+        let mut update = UpdateInfoPayload {
+            current_version: String::new(),
+            latest_version: String::new(),
+            release_title: String::new(),
+            release_notes: String::new(),
+            download_url: String::new(),
+            html_url: String::new(),
+            asset_size: bytes.len() as u64,
+            asset_sha256: "9b8db510ef42b8ed54a3712636fda55a4f8cfcd5493e20b74ab00cd4f3979f2d".to_string(),
+        };
+        assert!(verify_download(bytes, &update).is_ok());
+        assert!(verify_download(b"MZ!", &update).is_err());
+        update.asset_sha256.replace_range(..1, "0");
+        assert!(verify_download(bytes, &update).is_err());
     }
 }

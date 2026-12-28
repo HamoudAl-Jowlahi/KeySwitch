@@ -1,0 +1,17 @@
+@import "appearance.css";
+body {margin:0;height:100vh;display:flex;align-items:center;justify-content:center;user-select:none}
+body.top{align-items:flex-start;padding-top:6vh}
+body.bottom{align-items:flex-end;padding-bottom:7vh}
+section,button{color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:17px;text-align:center}
+section{padding:1em 1.4em;font-size:16px;max-width:82vw;box-shadow:0 10px 50px #131c3f30}
+.small section{font-size:13px}.large section{font-size:20px}
+#words{margin:.5em 0;padding:.45em;background:var(--soft);border-radius:10px;font-size:1.25em;overflow-wrap:anywhere;max-height:45vh;overflow:hidden}
+#typed{color:var(--sub)}#converted{color:var(--accent);font-weight:700}
+#keys{display:flex;gap:1em;justify-content:center;font-size:.88em}
+kbd{color:var(--accent);font:600 1em "Segoe UI";padding:1px 5px;background:var(--tint);border-radius:5px}
+#flash{position:fixed;inset:0;pointer-events:none}
+button{width:100%;height:100%;font-weight:600;font-size:16px;position:relative;overflow:hidden;color:var(--accent);border-color:var(--accent);border-radius:12px}
+button:hover{background:var(--tint)}
+button:after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--accent);transform-origin:left}
+button.ready:after{animation:timer 7s linear forwards}
+@keyframes timer{to{transform:scaleX(0)}}

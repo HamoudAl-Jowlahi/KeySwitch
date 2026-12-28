@@ -1,4 +1,3 @@
 [http]
-check-revoke = false
 multiplexing = false
 timeout = 60

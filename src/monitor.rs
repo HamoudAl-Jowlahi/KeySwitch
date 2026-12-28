@@ -26,6 +26,26 @@ struct SwitchTrigger {
 
 static EVENT_TX: OnceLock<Sender<SwitchTrigger>> = OnceLock::new();
 static LAST_ROOT_HWND: AtomicIsize = AtomicIsize::new(0);
+static LAST_APP_HWND: AtomicIsize = AtomicIsize::new(0);
+
+#[tauri::command]
+pub fn current_layout() -> Option<u32> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    let hwnd = HWND(LAST_APP_HWND.load(Ordering::Relaxed) as *mut _);
+    if hwnd.0.is_null() {
+        return None;
+    }
+    if let Some((fg, primary)) = win32::get_foreground_primary_lang() {
+        if win32::get_root_hwnd(fg) == win32::get_root_hwnd(hwnd) {
+            return Some(primary);
+        }
+    }
+    unsafe {
+        let id = GetWindowThreadProcessId(hwnd, None);
+        (id != 0).then(|| GetKeyboardLayout(id).0 as u32 & 0x03ff)
+    }
+}
 static LAST_ENTER_MS: AtomicU64 = AtomicU64::new(0);
 
 fn now_epoch_ms() -> u64 {
@@ -164,6 +184,7 @@ fn resolve_window_fast(
 }
 
 struct PendingConfirmation {
+    exe_name: String,
     root_hwnd: isize,
     hkl_raw: isize,
     deadlines: Vec<Instant>,
@@ -228,11 +249,12 @@ fn run_switcher_worker(
                 let rule_hkl = cfg.rules.get(&exe_name).map(|r| r.target_hkl.clone());
                 let resolved = rule_hkl.or_else(|| cfg.settings.default_hkl.clone());
                 (
-                    cfg.settings.enabled,
+                    cfg.settings.applies_to(&exe_name),
                     cfg.settings.smart_alert_mode,
                     resolved,
                 )
             };
+            LAST_APP_HWND.store(trigger.target_hwnd, Ordering::Relaxed);
 
             let mut switched_hkl: Option<String> = None;
             let mut switched_label: Option<String> = None;
@@ -272,6 +294,7 @@ fn run_switcher_worker(
                             // Schedule two fast post-mouse-click confirmation pulses (+45ms and +140ms)
                             let base = Instant::now();
                             pending = Some(PendingConfirmation {
+                                exe_name: exe_name.clone(),
                                 root_hwnd: trigger.root_hwnd,
                                 hkl_raw,
                                 deadlines: vec![
@@ -316,7 +339,8 @@ fn run_switcher_worker(
                 p.deadlines.remove(0);
             }
             if let Some((fg, current_root)) = win32::get_foreground_and_root() {
-                if current_root.0 as isize == p.root_hwnd {
+                if current_root.0 as isize == p.root_hwnd && state.config.lock()
+                    .is_ok_and(|cfg| cfg.settings.applies_to(&p.exe_name)) {
                     win32::switch_window_keyboard_layout(fg, p.hkl_raw);
                 } else {
                     pending = None;

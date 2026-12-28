@@ -1,7 +1,6 @@
 use crate::models::{ActiveWindowEvent, AppRule, AppSettings, KeyboardLayoutInfo, PersistedConfig};
-use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -41,38 +40,6 @@ pub fn startup_log_path() -> PathBuf {
     base
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct InstallationRecord {
-    pub version: String,
-    pub exe_path: String,
-    pub pid: u32,
-    #[serde(default)]
-    pub known_paths: Vec<String>,
-}
-
-pub fn installation_record_path() -> PathBuf {
-    let mut base = config_dir_path();
-    base.push("installation.json");
-    base
-}
-
-pub fn load_installation_record() -> InstallationRecord {
-    let path = installation_record_path();
-    if let Ok(content) = fs::read_to_string(&path) {
-        if let Ok(parsed) = serde_json::from_str::<InstallationRecord>(&content) {
-            return parsed;
-        }
-    }
-    InstallationRecord::default()
-}
-
-pub fn save_installation_record(record: &InstallationRecord) {
-    let path = installation_record_path();
-    if let Ok(json) = serde_json::to_string_pretty(record) {
-        let _ = fs::write(&path, json);
-    }
-}
-
 /// Appends a diagnostic startup/runtime message to `%APPDATA%\KeySwitch\startup.log` (auto-trimmed at 64 KB).
 pub fn append_startup_log(msg: &str) {
     let path = startup_log_path();
@@ -98,35 +65,72 @@ pub fn install_panic_hook() {
     }));
 }
 
-pub fn load_config() -> PersistedConfig {
-    let path = config_file_path();
-    if let Ok(content) = fs::read_to_string(&path) {
-        if let Ok(parsed) = serde_json::from_str::<PersistedConfig>(&content) {
-            return parsed;
-        }
+pub fn load_config() -> Result<PersistedConfig, String> {
+    read_config(&config_file_path())
+}
+
+pub(crate) fn read_config(path: &std::path::Path) -> Result<PersistedConfig, String> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| format!("تعذّر قراءة الإعدادات والذاكرة، تم الحفاظ على الملف: {e}")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(PersistedConfig::default()),
+        Err(e) => Err(format!("تعذّر فتح ملف إعدادات KeySwitch: {e}")),
     }
-    PersistedConfig::default()
 }
 
 pub fn save_config(config: &PersistedConfig) -> Result<(), String> {
     let path = config_file_path();
-    let json = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
-    fs::write(&path, json).map_err(|e| e.to_string())
+    let json = serde_json::to_vec_pretty(config).map_err(|e| e.to_string())?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_nanos();
+    let temporary = path.with_extension(format!("{}.{}.tmp", std::process::id(), timestamp));
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&temporary)
+        .map_err(|e| e.to_string())?;
+
+    let written = file.write_all(&json).and_then(|_| file.sync_all());
+    drop(file);
+    let saved = written.and_then(|_| fs::rename(&temporary, &path));
+    if saved.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    saved.map_err(|e: io::Error| format!("تعذّر حفظ إعدادات KeySwitch: {e}"))
+}
+
+pub fn commit_config<T>(
+    config: &mut PersistedConfig,
+    edit: impl FnOnce(&mut PersistedConfig) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut updated = config.clone();
+    let result = edit(&mut updated)?;
+    save_config(&updated)?;
+    *config = updated;
+    Ok(result)
 }
 
 pub fn set_rule(config: &mut PersistedConfig, rule: AppRule) -> Result<(), String> {
     let key = rule.exe_name.to_lowercase();
-    config.rules.insert(key, rule);
-    save_config(config)
+    commit_config(config, |updated| {
+        updated.rules.insert(key, rule);
+        Ok(())
+    })
 }
 
 pub fn remove_rule(config: &mut PersistedConfig, exe_name: &str) -> Result<(), String> {
     let key = exe_name.to_lowercase();
-    config.rules.remove(&key);
-    save_config(config)
+    commit_config(config, |updated| {
+        updated.rules.remove(&key);
+        Ok(())
+    })
 }
 
 pub fn update_settings(config: &mut PersistedConfig, settings: AppSettings) -> Result<(), String> {
-    config.settings = settings;
-    save_config(config)
+    commit_config(config, |updated| {
+        updated.settings = settings;
+        Ok(())
+    })
 }

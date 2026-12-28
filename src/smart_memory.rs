@@ -226,19 +226,27 @@ pub fn list_entries(cfg: &PersistedConfig) -> Vec<SmartMemoryItemPayload> {
     items
 }
 
+fn manual_word<'a>(
+    raw_word: &'a str,
+    explicit_script: Option<&str>,
+) -> Result<(&'a str, ActiveScript, String), String> {
+    let trimmed = raw_word.trim();
+    if !(2..=256).contains(&trimmed.chars().count()) || trimmed.chars().any(char::is_control) {
+        return Err("أدخل كلمة أو عبارة بين حرفين و256 حرفًا دون محارف تحكم".to_string());
+    }
+    let script = detect_script_for_word(trimmed, explicit_script);
+    let key = make_memory_key(script, trimmed)
+        .ok_or_else(|| "الكلمة غير صالحة للحفظ".to_string())?;
+    Ok((trimmed, script, key))
+}
+
 /// Adds or updates a word manually in Smart Memory (immediately locked at 100% confidence).
 pub fn add_manual_word(
     cfg: &mut PersistedConfig,
     raw_word: &str,
     explicit_script: Option<&str>,
 ) -> Result<SmartMemoryItemPayload, String> {
-    let trimmed = raw_word.trim();
-    if trimmed.chars().count() < 2 {
-        return Err("يجب أن تتكون الكلمة من حرفين على الأقل".to_string());
-    }
-    let script = detect_script_for_word(trimmed, explicit_script);
-    let key = make_memory_key(script, trimmed)
-        .ok_or_else(|| "الكلمة غير صالحة للحفظ".to_string())?;
+    let (trimmed, script, key) = manual_word(raw_word, explicit_script)?;
     let sc = script_code(script).to_string();
 
     let entry = cfg
@@ -275,16 +283,17 @@ pub fn update_word(
     new_word: &str,
     explicit_script: Option<&str>,
 ) -> Result<SmartMemoryItemPayload, String> {
-    let trimmed = new_word.trim();
-    if trimmed.chars().count() < 2 {
-        return Err("يجب أن تتكون الكلمة من حرفين على الأقل".to_string());
-    }
-    let script = detect_script_for_word(trimmed, explicit_script);
-    let new_key = make_memory_key(script, trimmed)
-        .ok_or_else(|| "الكلمة غير صالحة للحفظ".to_string())?;
+    let (trimmed, script, new_key) = manual_word(new_word, explicit_script)?;
 
     if old_key != new_key {
-        cfg.smart_memory.remove(old_key);
+        if cfg.smart_memory.contains_key(&new_key) {
+            return Err("الكلمة موجودة بالفعل في الذاكرة الذكية".to_string());
+        }
+        let entry = cfg.smart_memory.remove(old_key)
+            .ok_or_else(|| "الكلمة المراد تعديلها غير موجودة".to_string())?;
+        cfg.smart_memory.insert(new_key, entry);
+    } else if !cfg.smart_memory.contains_key(old_key) {
+        return Err("الكلمة المراد تعديلها غير موجودة".to_string());
     }
     add_manual_word(cfg, trimmed, Some(script_code(script)))
 }
@@ -380,6 +389,9 @@ mod tests {
 
         let en = add_manual_word(&mut cfg, "KeySwitch", None).unwrap();
         assert_eq!(en.script, "en");
+        assert_eq!(list_entries(&cfg).len(), 2);
+        assert!(update_word(&mut cfg, &ar.key, "keyswitch", Some("en")).is_err());
+        assert!(update_word(&mut cfg, "en:missing", "AnotherWord", None).is_err());
         assert_eq!(list_entries(&cfg).len(), 2);
 
         // Update Arabic word

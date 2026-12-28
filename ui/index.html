@@ -1,296 +1,106 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KeySwitch — نظام تبديل لغة الكيبورد الذكي</title>
-  <link rel="stylesheet" href="styles.css" />
-</head>
+<head><meta charset="utf-8"><title>KeySwitch Flow</title><link rel="stylesheet" href="styles.css"></head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-logo">
-          <img src="icon.png" alt="KeySwitch" class="brand-logo-img" />
-        </div>
-        <div class="brand-text">
-          <div class="brand-title-row">
-            <h1>KeySwitch</h1>
-            <span class="version-badge" id="versionBadge">v1.1.3</span>
-            <span class="admin-badge" id="adminBadge" hidden data-i18n="adminBadge">مسؤول</span>
-          </div>
-          <p data-i18n="subtitle">نظام تبديل لغة الكيبورد الذكي</p>
-        </div>
-      </div>
-
-      <div class="topbar-actions">
-        <!-- Top Update Available Pill (VS Code style) -->
-        <button class="top-update-pill" id="topUpdateBtn" hidden>
-          <span>⬆️</span>
-          <span id="topUpdateText">تحديث جديد</span>
-        </button>
-
-        <!-- Live Active Window Pill -->
-        <div class="live-pill" id="livePill" title="آخر نافذة نشطة تم رصدها">
-          <span class="pulse-dot" id="liveDot"></span>
-          <span class="live-text" id="liveText" data-i18n="waitingWindow">في انتظار التنقل بين التطبيقات...</span>
-        </div>
-
-        <!-- Global Offline AI Quick Toggle -->
-        <button class="global-ai-btn" id="globalAiBtn" title="تفعيل التصحيح التلقائي بالذكاء الاصطناعي لكل تطبيقات النظام (يعمل 100% أوفلاين بدون إنترنت)">
-          <span data-i18n="globalAiBtn">✨ ذكاء اصطناعي شامل (أوفلاين)</span>
-        </button>
-
-        <!-- Master Toggle -->
-        <label class="master-toggle" title="تفعيل أو إيقاف التبديل التلقائي">
-          <input type="checkbox" id="masterToggle" checked />
-          <span class="toggle-track">
-            <span class="toggle-thumb"></span>
-          </span>
-          <span class="toggle-label" id="masterLabel" data-i18n="statusActive">مفعّل</span>
-        </label>
-
-        <!-- UI Language Switch -->
-        <button class="icon-btn" id="uiLangBtn" title="تغيير لغة الواجهة">EN</button>
-
-        <!-- Settings Button -->
-        <button class="icon-btn" id="settingsBtn" title="الإعدادات">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-        </button>
-      </div>
-    </header>
-
-    <!-- Prominent Flagship Feature: Smart Alert Mode -->
-    <section class="smart-alert-banner" id="smartAlertBanner">
-      <div class="smart-alert-content">
-        <div class="smart-alert-icon-wrap" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-            <path d="M2 8c0-2.2.7-4.3 2-6"></path>
-            <path d="M22 8a10 10 0 0 0-2-6"></path>
-          </svg>
-        </div>
-        <div class="smart-alert-text">
-          <div class="smart-alert-title-row">
-            <h2 data-i18n="smartAlertTitle">وضع التنبيه الذكي</h2>
-            <span class="smart-alert-badge" data-i18n="smartAlertBadge">الأهم · يطبّق على كل البرامج</span>
-            <span class="smart-alert-state-pill" id="smartAlertStatePill" data-i18n="smartAlertOff">غير مفعّل</span>
-            <button type="button" class="smart-memory-pill" id="smartMemoryPill" title="فتح وإدارة الكلمات المحفوظة في الذاكرة الذكية">🧠 الذاكرة الذكية نشطة</button>
-          </div>
-          <p data-i18n="smartAlertDesc">
-            يكتشف لحظياً الكتابة غير المفهومة بالكيبورد الخطأ ويعرض تنبيهاً زجاجياً: اضغط Enter ↵ للتحويل، أو Space للإلغاء، أو انقر Shift ⇧ لحفظ الكلمة في الذاكرة الذكية نهائياً.
-          </p>
-        </div>
-      </div>
-
-      <label class="smart-alert-switch" title="تفعيل أو إيقاف وضع التنبيه الذكي على كل البرامج">
-        <input type="checkbox" id="smartAlertToggle" />
-        <span class="smart-switch-track">
-          <span class="smart-switch-thumb"></span>
-        </span>
-      </label>
-    </section>
-
-    <!-- Stats Row -->
-    <section class="stats-bar">
-      <div class="stat-card">
-        <span class="stat-value" id="statTotal">0</span>
-        <span class="stat-label" data-i18n="statTotal">إجمالي التطبيقات</span>
-      </div>
-      <div class="stat-card accent">
-        <span class="stat-value" id="statConfigured">0</span>
-        <span class="stat-label" data-i18n="statConfigured">تطبيقات مضبوطة</span>
-      </div>
-      <div class="stat-card green">
-        <span class="stat-value" id="statRunning">0</span>
-        <span class="stat-label" data-i18n="statRunning">تعمل الآن</span>
-      </div>
-      <div class="stat-card layouts-card">
-        <div class="layouts-badges" id="installedLayoutsBadges"></div>
-        <span class="stat-label" data-i18n="statLayouts">لغات الكيبورد المثبّتة</span>
-      </div>
-    </section>
-
-    <!-- Controls Toolbar -->
-    <section class="toolbar">
-      <div class="search-box">
-        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <input
-          type="text"
-          id="searchInput"
-          placeholder="ابحث عن تطبيق... (مثال: Visual Studio, Photoshop, AutoCAD)"
-          data-i18n-placeholder="searchPlaceholder"
-        />
-        <button class="clear-search" id="clearSearchBtn" hidden>&times;</button>
-      </div>
-
-      <div class="filter-pills">
-        <button class="pill active" data-filter="all" data-i18n="filterAll">الكل</button>
-        <button class="pill" data-filter="configured" data-i18n="filterConfigured">المضبوطة</button>
-        <button class="pill" data-filter="running" data-i18n="filterRunning">الجارية الآن</button>
-      </div>
-
-      <div class="toolbar-buttons">
-        <button class="btn btn-primary" id="addCustomBtn">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-          <span data-i18n="addCustom">إضافة تطبيق (.exe)</span>
-        </button>
-        <button class="btn btn-ghost" id="refreshBtn" title="تحديث قائمة التطبيقات">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="23 4 23 10 17 10"></polyline>
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-          </svg>
-          <span data-i18n="refresh">تحديث</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Apps List -->
-    <main class="apps-container" id="appsList">
-      <div class="loading-state" data-i18n="loading">جاري فحص التطبيقات المثبّتة...</div>
-    </main>
-
-    <!-- Footer Hint -->
-    <footer class="footer-bar">
-      <span data-i18n="footerHint">عند إغلاق النافذة (×)، يستمر KeySwitch بالعمل في الخلفية من شريط المهام (System Tray).</span>
-    </footer>
+<aside class="rail">
+  <div class="brand" dir="ltr"><img src="icon.png" alt="">KeySwitch <span>Flow</span></div>
+  <nav>
+    <button data-page="apps" class="active"><i data-icon="apps"></i><span data-t="التطبيقات|Applications"></span></button>
+    <button data-page="memory"><i data-icon="book"></i><span data-t="الذاكرة الذكية|Smart memory"></span><small id="count">0</small></button>
+    <button data-page="stats"><i data-icon="stats"></i><span data-t="الإحصائيات|Statistics"></span></button>
+    <button data-page="settings"><i data-icon="settings"></i><span data-t="الإعدادات|Settings"></span></button>
+  </nav>
+  <div class="bottom">
+    <button id="topUpdateBtn" hidden><span id="topUpdateText"></span></button>
+    <label class="power"><strong id="status"></strong><input id="enabled" type="checkbox" role="switch"></label>
+    <button id="lang"><i data-icon="world"></i><span></span></button>
+    <footer><bdi id="versionBadge"></bdi><span id="adminBadge" data-t="مسؤول|Admin"></span></footer>
   </div>
-
-  <!-- Settings Modal -->
-  <div class="modal-backdrop" id="settingsModal" hidden>
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 data-i18n="settingsTitle">إعدادات KeySwitch</h2>
-        <button class="close-modal" id="closeSettingsBtn">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="setting-row">
-          <div class="setting-info">
-            <strong data-i18n="settingStartup">التشغيل التلقائي مع ويندوز</strong>
-            <span data-i18n="settingStartupDesc">تشغيل التطبيق تلقائياً عند تسجيل الدخول إلى Windows</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="settingStartup" />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-info">
-            <strong data-i18n="settingMinimized">البدء مصغّراً في الخلفية</strong>
-            <span data-i18n="settingMinimizedDesc">إخفاء لوحة التحكم عند التشغيل والبقاء في شريط المهام</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="settingMinimized" />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-info">
-            <strong data-i18n="settingDefaultLang">التطبيقات غير المضبوطة</strong>
-            <span data-i18n="settingDefaultLangDesc">ماذا يحدث عند الانتقال لتطبيق ليس له قاعدة محددة</span>
-          </div>
-          <select class="select-input" id="settingDefaultHkl"></select>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-info">
-            <strong data-i18n="settingSmartMemory">الذاكرة الذكية المتعلّمة (Smart Memory)</strong>
-            <span id="settingSmartMemoryDesc">تتأقلم تلقائياً مع أسلوبك عند إلغاء التصحيح أو نقر Shift</span>
-          </div>
-          <div class="setting-actions-inline">
-            <button class="btn btn-primary btn-sm" id="manageSmartMemoryBtn" type="button" data-i18n="manageMemoryBtn">إدارة الكلمات</button>
-            <button class="btn btn-ghost btn-sm" id="clearSmartMemoryBtn" type="button" data-i18n="clearMemoryBtn">مسح الكل</button>
-          </div>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-info">
-            <strong data-i18n="settingUpdates">التحديثات التلقائية</strong>
-            <span id="settingUpdatesDesc" data-i18n="settingUpdatesDesc">يفحص إصدارات GitHub تلقائياً عند الاتصال بالإنترنت</span>
-          </div>
-          <button class="btn btn-ghost" id="checkUpdateManualBtn" type="button" data-i18n="checkUpdateBtn">فحص التحديثات</button>
-        </div>
-
-        <div class="info-note">
-          <strong data-i18n="adminNoteTitle">ملاحظة حول تطبيقات المدير (Administrator):</strong>
-          <p data-i18n="adminNoteDesc">إذا كان هناك تطبيق يعمل بصلاحيات المسؤول (مثل Visual Studio كمسؤول)، فستحتاج لتشغيل KeySwitch أيضاً كمسؤول ليسمح ويندوز بتبديل لغة الكيبورد داخله.</p>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-primary" id="saveSettingsBtn" data-i18n="save">حفظ الإعدادات</button>
-      </div>
+</aside>
+<main>
+<section id="apps">
+  <header><h1 data-t="التطبيقات|Applications"></h1>
+    <button id="refreshBtn" data-label="تحديث القائمة|Refresh list"><i data-icon="refresh"></i></button>
+    <button class="primary" id="addCustomBtn"><i data-icon="plus"></i><span data-t="إضافة تطبيق|Add application"></span></button>
+  </header>
+  <div class="live panel">
+    <div id="liveIcon"></div>
+    <div class="grow"><small><em></em><span data-t="آخر تطبيق نشط|Last active app"></span></small><strong id="liveApp" dir="auto"></strong></div>
+    <div><small data-t="لغة الكتابة|Input language"></small><strong id="liveLanguage"></strong></div>
+    <div><small data-t="القاعدة الحالية|Current rule"></small><strong id="liveRule"></strong></div>
+  </div>
+  <div class="toolbar"><h2 data-t="وضع التشغيل|Operating mode"></h2>
+    <label><span data-t="حساسية التصحيح|Sensitivity"></span>
+      <select id="sensitivity"><option value="low" data-t="منخفضة|Low"></option><option value="balanced" data-t="متوازنة|Balanced"></option><option value="high" data-t="عالية|High"></option></select>
+    </label>
+  </div>
+  <div class="modes">
+    <button data-mode="switch"><i data-icon="switch"></i><div><strong data-t="حسب التطبيق|App rules"></strong><small data-t="طبّق قاعدة كل برنامج|Use each app’s rule"></small></div></button>
+    <button data-mode="alert"><i data-icon="bell"></i><div><strong data-t="تنبيه ذكي|Smart alert"></strong><small data-t="راجع قبل التحويل|Ask before correcting"></small></div></button>
+    <button data-mode="auto"><i data-icon="stars"></i><div><strong data-t="تصحيح تلقائي|Auto-correct"></strong><small data-t="للتطبيقات بلا قاعدة|For apps without rules"></small></div></button>
+  </div>
+  <div class="toolbar filters"><input type="search" id="search" data-placeholder="بحث بالاسم أو ملف البرنامج|Search apps or .exe">
+    <div class="group"><button data-filter="all" class="active"></button><button data-filter="configured"></button><button data-filter="running"></button><button data-filter="excluded"></button></div>
+  </div>
+  <div class="panel list"><div class="row heading"><span class="grow" data-t="التطبيق|Application"></span><span data-t="لغة أو إجراء|Language or action"></span><span data-t="الاستثناء|Exclusion"></span></div>
+    <div id="appsList" class="scroll"></div>
+  </div>
+</section>
+<section id="memory" hidden>
+  <header><h1 data-t="الذاكرة الذكية|Smart memory"></h1><button id="memoryClearAllBtn" class="delete" data-i18n="clearMemoryBtn"></button></header>
+  <p data-t="احمِ كلماتك من التصحيح. اضغط Shift أثناء التنبيه لحفظ الكلمة مباشرة.|Protect words from correction. Press Shift during an alert to save a word."></p>
+  <div class="panel add"><input id="memoryAddInput" data-placeholder="اكتب كلمة لحمايتها|Word to protect" dir="auto"><select id="memoryAddScript" data-label="لغة الكلمة|Word language"><option value="auto" data-t="تلقائي|Detect"></option><option value="ar">العربية</option><option value="en">English</option></select><button class="primary" id="memoryAddBtn" data-t="حفظ الكلمة|Save word"></button></div>
+  <div class="toolbar filters"><input type="search" id="memorySearchInput" data-placeholder="بحث في الذاكرة|Search memory"><div class="group"><button data-mem-filter="all" class="active"><span data-i18n="filterAll"></span><span id="memoryModalCount"></span></button><button data-mem-filter="ar">العربية</button><button data-mem-filter="en">English</button></div></div>
+  <div id="memoryWordsList" class="panel scroll"></div>
+</section>
+<section id="stats" hidden>
+  <header><h1 data-t="الإحصائيات|Statistics"></h1></header>
+  <p data-t="تُحفظ الأعداد محليًا من وقت تثبيت هذه الميزة، دون نصوص التصحيحات.|Local counts since this feature was installed. Corrected text is not stored in statistics."></p>
+  <div class="metrics">
+    <div class="panel"><i data-icon="stars"></i><span data-t="إجمالي التصحيحات|Total corrections"></span><b id="total"></b></div>
+    <div class="panel"><i data-icon="clock"></i><span data-t="الوقت الموفّر تقريبًا|Estimated time saved"></span><b id="saved"></b></div>
+    <div class="panel"><i data-icon="undo"></i><span data-t="مرات استخدام زر التراجع|Undo button uses"></span><b id="undone"></b></div>
+  </div>
+  <article class="panel"><h2 data-t="مصدر التصحيحات|Correction breakdown"></h2>
+    <label><span data-t="تصحيح تلقائي|Automatic"></span><b id="automatic"></b></label><progress id="autoBar"></progress>
+    <label><span data-t="بموافقتك بعد التنبيه|Confirmed after alert"></span><b id="confirmed"></b></label><progress id="confirmBar"></progress>
+    <p data-t="نقدّر الوقت على أساس إعادة كتابة ٤ أحرف في الثانية، ونستبعد ما أُلغي بزر التراجع.|Time assumes retyping 4 characters per second and excludes corrections reversed with Undo."></p>
+  </article>
+</section>
+<section id="settings" hidden>
+  <header><h1 data-t="الإعدادات|Settings"></h1><small data-t="تُحفظ التغييرات تلقائيًا|Changes save automatically"></small></header>
+  <article class="panel">
+    <label><strong data-t="المظهر|Appearance"></strong><select id="theme"><option value="system" data-t="حسب النظام|System"></option><option value="light" data-t="فاتح|Light"></option><option value="dark" data-t="داكن|Dark"></option></select></label>
+    <label><strong data-i18n="settingStartup"></strong><input id="start_with_windows" type="checkbox" role="switch"></label>
+    <label><strong data-i18n="settingMinimized"></strong><input id="start_minimized" type="checkbox" role="switch"></label>
+    <label><span><strong data-t="اللغة الافتراضية|Default language"></strong><small data-t="للتطبيقات بلا قاعدة خارج وضع التصحيح التلقائي|For unassigned apps outside auto-correct mode"></small></span><select id="defaultLayout"></select></label>
+    <label><span><strong data-t="حساسية التصحيح الذكي|Smart correction sensitivity"></strong><small id="sensitivityHint"></small></span><select id="sensitivityCopy"></select></label>
+  </article>
+  <h2 data-t="التنبيه الذكي|Smart alert"></h2>
+  <article class="panel previewGrid">
+    <div>
+      <label><strong data-t="الموضع|Position"></strong><select id="alert_position"><option value="top" data-t="أعلى الشاشة|Top"></option><option value="center" data-t="المنتصف|Center"></option><option value="bottom" data-t="أسفل الشاشة|Bottom"></option></select></label>
+      <label><strong data-t="الحجم|Size"></strong><select id="alert_size"><option value="small" data-t="صغير|Small"></option><option value="medium" data-t="متوسط|Medium"></option><option value="large" data-t="كبير|Large"></option></select></label>
+      <label><strong data-t="وميض الشاشة|Screen flash"></strong><input id="alert_flash" type="checkbox" role="switch"></label>
     </div>
-  </div>
-
-  <!-- Smart Memory Manager Modal -->
-  <div class="modal-backdrop" id="smartMemoryModal" hidden>
-    <div class="modal-card modal-card-wide">
-      <div class="modal-header">
-        <div class="memory-modal-title-wrap">
-          <h2 data-i18n="memoryModalTitle">🧠 إدارة الذاكرة الذكية</h2>
-          <span class="memory-count-badge" id="memoryModalCount">0</span>
-        </div>
-        <button class="close-modal" id="closeMemoryModalBtn">&times;</button>
-      </div>
-      <div class="modal-body memory-modal-body">
-        <div class="memory-add-row">
-          <input
-            type="text"
-            class="memory-input"
-            id="memoryAddInput"
-            placeholder="أضف كلمة جديدة لن يصحّحها النظام أبداً..."
-            data-i18n-placeholder="memoryAddPlaceholder"
-          />
-          <select class="select-input memory-script-select" id="memoryAddScript">
-            <option value="auto" data-i18n="memoryScriptAuto">تلقائي</option>
-            <option value="ar">العربية</option>
-            <option value="en">English</option>
-          </select>
-          <button class="btn btn-primary" id="memoryAddBtn" type="button" data-i18n="memoryAddBtn">إضافة</button>
-        </div>
-
-        <div class="memory-filter-row">
-          <input
-            type="text"
-            class="memory-search-input"
-            id="memorySearchInput"
-            placeholder="ابحث داخل الكلمات المحفوظة..."
-            data-i18n-placeholder="memorySearchPlaceholder"
-          />
-          <div class="memory-filter-pills">
-            <button type="button" class="pill active" data-mem-filter="all" data-i18n="filterAll">الكل</button>
-            <button type="button" class="pill" data-mem-filter="ar">العربية</button>
-            <button type="button" class="pill" data-mem-filter="en">English</button>
-          </div>
-        </div>
-
-        <div class="memory-list" id="memoryWordsList"></div>
-      </div>
-      <div class="modal-footer memory-modal-footer">
-        <button class="btn btn-danger-ghost" id="memoryClearAllBtn" type="button" data-i18n="clearMemoryBtn">مسح الكل</button>
-        <button class="btn btn-primary" id="memoryDoneBtn" type="button" data-i18n="doneBtn">تم</button>
-      </div>
+    <div id="preview"><b dir="ltr">lvpfh &nbsp; → &nbsp; مرحبا</b></div>
+  </article>
+  <h2 data-t="عن البرنامج وحقوق التطوير|About & credits"></h2>
+  <article class="panel credits">
+    <img src="icon.png" width="46" height="46" alt="">
+    <div class="grow"><strong dir="ltr">KeySwitch Flow <bdi id="aboutVersion"></bdi></strong>
+      <small><span data-t="تطوير|Developed by"></span> <bdi>Hamoud Al-Jowlahi</bdi></small>
+      <small dir="ltr">© 2026 Hamoud Al-Jowlahi</small>
     </div>
-  </div>
-
-  <!-- VS Code-Style Self-Updater Floating Card -->
+    <div><small data-t="الناشر|Publisher"></small><strong dir="ltr" id="publisher"></strong></div>
+  </article>
+  <div class="toolbar"><small data-i18n="footerHint"></small><b id="storeUpdates" hidden data-t="التحديثات عبر Microsoft Store|Updates via Microsoft Store"></b><button id="checkUpdateManualBtn" data-t="فحص التحديثات|Check for updates"></button></div>
+</section>
+</main>
   <aside class="vscode-update-card" id="vscodeUpdateCard" hidden>
     <div class="update-card-header">
       <div class="update-card-title-wrap">
-        <span class="update-spark-icon">🚀</span>
+        <span class="update-spark-icon">↑</span>
         <div>
           <h3 id="updateCardTitle">يتوفر تحديث جديد لـ KeySwitch</h3>
           <span class="update-ver-sub" id="updateCardVerSub"></span>
@@ -314,7 +124,7 @@
 
     <div class="update-actions-row" id="updateActionsRow">
       <button class="btn btn-update-now" id="installUpdateNowBtn" type="button">
-        <span>⬆️</span>
+        <span>↑</span>
         <span data-i18n="updateAndRestartBtn">التحديث وإعادة التشغيل الآن</span>
       </button>
       <button class="btn btn-ghost" id="updateLaterBtn" type="button" data-i18n="updateLaterBtn">لاحقاً</button>
@@ -322,7 +132,7 @@
   </aside>
 
   <!-- Toast Container -->
-  <div class="toast-container" id="toastContainer"></div>
+  <div role="status" class="toast-container" id="toastContainer"></div>
 
   <script src="app.js"></script>
 </body>

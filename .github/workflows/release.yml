@@ -9,18 +9,46 @@ on:
       tag:
         description: "Release tag to build and publish (e.g. v1.1.2)"
         required: true
-        default: "v1.1.3"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release-windows:
-    name: Windows x64 Release & Installer
+  build-windows:
+    name: Build Windows x64 Release & Installer
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.release_tag.outputs.tag }}
     steps:
+      - name: Validate release tag
+        id: release_tag
+        shell: pwsh
+        env:
+          REQUESTED_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $tag = $env:REQUESTED_TAG
+          if ($tag -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
+            throw "Expected a release tag in vMAJOR.MINOR.PATCH format"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release_tag.outputs.tag }}
+          persist-credentials: false
+
+      - name: Verify release version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release_tag.outputs.tag }}
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          $cargoVersion = Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"$' | Select-Object -First 1
+          $tauriVersion = (Get-Content tauri.conf.json -Raw | ConvertFrom-Json).version
+          if (!$cargoVersion -or $cargoVersion.Matches[0].Groups[1].Value -cne $version -or $tauriVersion -cne $version) {
+            throw "Release tag must match Cargo.toml and tauri.conf.json"
+          }
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -46,11 +74,12 @@ jobs:
 
       - name: Package release assets and SHA-256 checksums
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release_tag.outputs.tag }}
         run: |
           $ErrorActionPreference = "Stop"
-          $inputTag = "${{ github.event.inputs.tag }}"
-          $tag = if ($inputTag) { $inputTag } else { "${{ github.ref_name }}" }
-          $ver = $tag.TrimStart('v', 'V')
+          $tag = $env:RELEASE_TAG
+          $ver = $tag.Substring(1)
 
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
           Copy-Item "target\release\keyswitch.exe" "dist\KeySwitch.exe" -Force
@@ -80,14 +109,18 @@ jobs:
           $noteLines = @(
             "### 🚀 ما الجديد في KeySwitch $tag",
             "",
-            "- **🧠 إدارة وتعديل الذاكرة الذكية (Smart Memory Manager):** يمكنك الآن الدخول مباشرة إلى الذاكرة الذكية (عبر شارة الذاكرة الذكية أعلى الواجهة أو من الإعدادات) لاستعراض جميع الكلمات المحفوظة، **إضافة كلمات جديدة** يدوياً، **تعديل** أي كلمة، **حذف** كلمات محددة، أو البحث والتصفية بين العربية والإنجليزية.",
-            "- **مثبّت رسمي موحّد للنظام (NSIS Setup) + التحديث التلقائي:** استبدال نظيف للنسخ السابقة دون تكرار مع عمل سلس على جميع برامج ويندوز.",
+            "- **واجهة جديدة:** استثناء التطبيقات، ثلاث درجات للحساسية، إحصائيات محلية ومظهر يتبع النظام.",
+            "- **تراجع سريع:** استرجع النص خلال سبع ثوانٍ قبل متابعة الكتابة.",
+            "- **ترقية تلقائية:** يحتفظ التطبيق بالإعدادات والذاكرة الذكية، ويستعيد النسخة السابقة عند فشل تشغيل النسخة الجديدة.",
+            "- **التصحيح الذكي:** تحسين التعامل مع الكتابة السريعة والمسافات والحذف، وإظهار وضع التصحيح النشط.",
             "",
             "---",
             "",
             "### 🌐 What's New in $tag",
-            "- **🧠 Interactive Smart Memory Manager:** Click the Smart Memory pill or open Settings to view, search, filter, manually **add**, **edit**, or **delete** individual saved words.",
-            "- **Official Single-System NSIS Installer & Auto-Updater:** Clean in-place upgrades with zero duplicate installations.",
+            "- **New dashboard:** App exclusions, three sensitivity levels, local statistics and theme options.",
+            "- **Quick undo:** Restore your text for up to seven seconds before typing again.",
+            "- **Automatic upgrades:** Keep settings and Smart Memory, with rollback if the new dashboard fails to start.",
+            "- **Smart correction:** Improved handling of fast typing, repeated spaces, backspacing and mode selection.",
             "",
             "---",
             "",
@@ -98,21 +131,47 @@ jobs:
           )
           Set-Content -Path "dist\RELEASE_NOTES.md" -Value ($noteLines -join "`r`n") -Encoding UTF8
 
+      - name: Upload release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Windows release
+    needs: build-windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: keyswitch-release-${{ needs.build-windows.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Download release package
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: dist
+
       - name: Publish GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build-windows.outputs.tag }}
         run: |
           $ErrorActionPreference = "Stop"
-          $inputTag = "${{ github.event.inputs.tag }}"
-          $tag = if ($inputTag) { $inputTag } else { "${{ github.ref_name }}" }
+          $tag = $env:RELEASE_TAG
           $assets = Get-ChildItem "dist\*" -Exclude "RELEASE_NOTES.md" | ForEach-Object { $_.FullName }
-          $title = "KeySwitch $tag — إدارة وتعديل كلمات الذاكرة الذكية"
+          $title = "KeySwitch Flow $tag — واجهة جديدة واستثناءات وتحكّم بالتصحيح"
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Release asset upload failed for $tag" }
             gh release edit $tag --title $title --notes-file "dist\RELEASE_NOTES.md" --latest
           } else {
-            gh release create $tag @assets --title $title --notes-file "dist\RELEASE_NOTES.md" --latest
+            gh release create $tag @assets --verify-tag --title $title --notes-file "dist\RELEASE_NOTES.md" --latest
           }
+          if ($LASTEXITCODE -ne 0) { throw "Release publication failed for $tag" }

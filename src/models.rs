@@ -46,8 +46,46 @@ pub struct AppEntry {
     pub target_hkl: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Sensitivity {
+    Low,
+    #[default]
+    Balanced,
+    High,
+}
+
+impl Sensitivity {
+    pub fn streak(self, confirmed: usize, memory: usize) -> usize {
+        let context = match self {
+            Self::Low => confirmed.max(2),
+            Self::Balanced => confirmed,
+            Self::High => confirmed.min(1),
+        };
+        context.saturating_add(memory)
+    }
+
+    pub fn pause_ms(self, alert: bool) -> u64 {
+        match self {
+            Self::Low => 700,
+            Self::Balanced if alert => 260,
+            Self::Balanced => 420,
+            Self::High if alert => 160,
+            Self::High => 250,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
+    pub excluded_apps: Vec<String>,
+    pub sensitivity: Sensitivity,
+    pub theme: String,
+    pub alert_position: String,
+    pub alert_size: String,
+    pub alert_flash: bool,
+    pub fallback_layout: Option<String>,
     /// Master switch for automatic keyboard switching
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -79,6 +117,13 @@ fn default_ui_lang() -> String {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            excluded_apps: Vec::new(),
+            sensitivity: Sensitivity::Balanced,
+            theme: "system".into(),
+            alert_position: "top".into(),
+            alert_size: "medium".into(),
+            alert_flash: true,
+            fallback_layout: None,
             enabled: true,
             smart_alert_mode: false,
             start_with_windows: false,
@@ -87,6 +132,21 @@ impl Default for AppSettings {
             ui_lang: "ar".to_string(),
         }
     }
+}
+
+impl AppSettings {
+    pub fn applies_to(&self, exe: &str) -> bool {
+        self.enabled && !self.excluded_apps.iter().any(|item| item.eq_ignore_ascii_case(exe))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Usage {
+    pub automatic: u64,
+    pub confirmed: u64,
+    pub characters: u64,
+    pub undone: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -108,6 +168,8 @@ pub struct SmartMemoryEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PersistedConfig {
+    #[serde(default)]
+    pub usage: Usage,
     pub settings: AppSettings,
     /// Map keyed by lowercase exe_name (e.g. "code.exe")
     pub rules: HashMap<String, AppRule>,
@@ -127,6 +189,8 @@ pub struct ActiveWindowEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InitialStatePayload {
+    pub store_build: bool,
+    pub usage: Usage,
     pub app_version: String,
     pub settings: AppSettings,
     pub layouts: Vec<KeyboardLayoutInfo>,
@@ -147,6 +211,8 @@ pub struct UpdateInfoPayload {
     pub download_url: String,
     pub html_url: String,
     pub asset_size: u64,
+    #[serde(skip)]
+    pub asset_sha256: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,4 +246,40 @@ pub struct SmartMemoryItemPayload {
     pub dismiss_count: u32,
     pub confidence: u8,
     pub locked: bool,
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_config_preserves_rules_and_defaults() {
+        let mut config: PersistedConfig = serde_json::from_str(r#"{
+            "settings":{"default_hkl":"AI"},
+            "rules":{"editor.exe":{"name":"Editor","exe_name":"editor.exe","exe_path":"","target_hkl":"0x409"}}
+        }"#).unwrap();
+        assert_eq!(config.settings.sensitivity, Sensitivity::Balanced);
+        assert_eq!(config.usage.characters, 0);
+        config.settings.excluded_apps.push("Editor.exe".into());
+        let mut copy: PersistedConfig = serde_json::from_slice(&serde_json::to_vec(&config).unwrap()).unwrap();
+        assert!(!copy.settings.applies_to("editor.EXE"));
+        assert!(copy.settings.applies_to("anothereditor.exe"));
+        copy.settings.excluded_apps.clear();
+        assert!(copy.settings.applies_to("editor.exe"));
+        assert_eq!(copy.rules["editor.exe"].target_hkl, "0x409");
+        copy.settings.enabled = false;
+        assert!(!copy.settings.applies_to("editor.exe"));
+    }
+
+    #[test]
+    fn sensitivity_keeps_memory_boost_and_changes_pause() {
+        use Sensitivity::*;
+        assert_eq!(Low.streak(0, 0), 2);
+        assert_eq!(Balanced.streak(4, 1), 5);
+        assert_eq!(High.streak(4, 2), 3);
+        for alert in [true, false] {
+            assert!(Low.pause_ms(alert) > Balanced.pause_ms(alert));
+            assert!(Balanced.pause_ms(alert) > High.pause_ms(alert));
+        }
+    }
 }

@@ -9,6 +9,7 @@ mod monitor;
 mod smart_memory;
 mod tray;
 mod updater;
+mod upgrade;
 mod win32;
 
 use config::SharedState;
@@ -17,7 +18,28 @@ use models::{
     SmartMemoryItemPayload, UpdateInfoPayload,
 };
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+
+#[tauri::command]
+fn overlay_preferences(state: State<'_, Arc<SharedState>>) -> Result<serde_json::Value, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?;
+    let settings = &cfg.settings;
+    Ok(serde_json::json!({
+        "lang": settings.ui_lang,
+        "size": settings.alert_size,
+        "position": settings.alert_position,
+        "theme": settings.theme,
+        "flash": settings.alert_flash,
+    }))
+}
+
+#[tauri::command]
+fn dashboard_ready() {
+    if !cfg!(any(debug_assertions, feature = "store")) {
+        static READY: std::sync::Once = std::sync::Once::new();
+        READY.call_once(upgrade::mark_ready);
+    }
+}
 
 #[tauri::command]
 fn get_initial_state(
@@ -51,6 +73,8 @@ fn get_initial_state(
         .and_then(|mut g| g.take());
 
     Ok(InitialStatePayload {
+        store_build: cfg!(feature = "store"),
+        usage: cfg.usage,
         app_version: updater::APP_VERSION.to_string(),
         settings: cfg.settings,
         layouts,
@@ -133,25 +157,37 @@ fn add_custom_app(
 
 #[tauri::command]
 fn update_settings(
+    app: AppHandle,
     state: State<'_, Arc<SharedState>>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
-    win32::set_autostart(settings.start_with_windows)?;
-
     {
         let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
-        config::update_settings(&mut cfg, settings.clone())?;
+        let old_autostart = win32::is_autostart_enabled();
+        let autostart_changed = old_autostart != settings.start_with_windows;
+        if autostart_changed {
+            win32::set_autostart(settings.start_with_windows)?;
+        }
+        if let Err(error) = config::update_settings(&mut cfg, settings.clone()) {
+            if autostart_changed {
+                win32::set_autostart(old_autostart)
+                    .map_err(|rollback| format!("{error} / {rollback}"))?;
+            }
+            return Err(error);
+        }
     }
     ai_monitor::sync_ai_enabled_flag(&state);
+    let _ = app.emit("preferences-changed", ());
     Ok(settings)
 }
 
 #[tauri::command]
 fn clear_smart_memory(state: State<'_, Arc<SharedState>>) -> Result<usize, String> {
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
-    cfg.smart_memory.clear();
-    config::save_config(&cfg)?;
-    Ok(0)
+    config::commit_config(&mut cfg, |updated| {
+        updated.smart_memory.clear();
+        Ok(0)
+    })
 }
 
 #[tauri::command]
@@ -169,8 +205,9 @@ fn add_smart_memory_word(
     script: Option<String>,
 ) -> Result<Vec<SmartMemoryItemPayload>, String> {
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
-    smart_memory::add_manual_word(&mut cfg, &word, script.as_deref())?;
-    config::save_config(&cfg)?;
+    config::commit_config(&mut cfg, |updated| {
+        smart_memory::add_manual_word(updated, &word, script.as_deref())
+    })?;
     Ok(smart_memory::list_entries(&cfg))
 }
 
@@ -182,8 +219,9 @@ fn update_smart_memory_word(
     script: Option<String>,
 ) -> Result<Vec<SmartMemoryItemPayload>, String> {
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
-    smart_memory::update_word(&mut cfg, &old_key, &new_word, script.as_deref())?;
-    config::save_config(&cfg)?;
+    config::commit_config(&mut cfg, |updated| {
+        smart_memory::update_word(updated, &old_key, &new_word, script.as_deref())
+    })?;
     Ok(smart_memory::list_entries(&cfg))
 }
 
@@ -193,8 +231,10 @@ fn delete_smart_memory_word(
     key: String,
 ) -> Result<Vec<SmartMemoryItemPayload>, String> {
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
-    smart_memory::delete_word(&mut cfg, &key);
-    config::save_config(&cfg)?;
+    config::commit_config(&mut cfg, |updated| {
+        smart_memory::delete_word(updated, &key);
+        Ok(())
+    })?;
     Ok(smart_memory::list_entries(&cfg))
 }
 
@@ -202,14 +242,11 @@ fn delete_smart_memory_word(
 async fn check_for_updates(
     update_state: State<'_, Arc<updater::UpdateState>>,
 ) -> Result<Option<UpdateInfoPayload>, String> {
+    if cfg!(feature = "store") { return Ok(None); }
     let state_arc = update_state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let res = updater::check_github_for_update_once()?;
-        if let Some(ref info) = res {
-            if let Ok(mut g) = state_arc.latest_update.lock() {
-                *g = Some(info.clone());
-            }
-        }
+        *state_arc.latest_update.lock().map_err(|e| e.to_string())? = res.clone();
         Ok(res)
     })
     .await
@@ -222,6 +259,7 @@ async fn install_update(
     update_state: State<'_, Arc<updater::UpdateState>>,
 ) -> Result<(), String> {
     let state_arc = update_state.inner().clone();
+    if cfg!(feature = "store") { return Err("Updates are managed by Microsoft Store".into()); }
     let info = state_arc
         .latest_update
         .lock()
@@ -244,83 +282,42 @@ fn main() {
     let just_updated_ver = args
         .windows(2)
         .find(|w| w[0] == "--just-updated")
+        .filter(|w| w[1] == updater::APP_VERSION)
         .map(|w| w[1].clone());
-    let just_installed_from = args
-        .windows(2)
-        .find(|w| w[0] == "--just-installed-from")
-        .map(|w| w[1].clone());
-    let no_relocate = args.iter().any(|a| a == "--no-relocate");
 
-    // Fallback runtime elevation check ONLY if Windows CompatLayer bypassed app.manifest requireAdministrator.
-    let elevated_attempted = args.iter().any(|a| a == "--elevated-Attempted");
-    if !win32::is_running_as_admin() && !elevated_attempted {
-        let rec = config::load_installation_record();
-        if just_updated_ver.is_none()
-            && just_installed_from.is_none()
-            && !updater::is_newer_version(&rec.version, updater::APP_VERSION)
-            && win32::try_activate_if_already_running()
-        {
-            config::append_startup_log("Activated existing elevated instance without UAC re-prompt.");
-            return;
+    if !cfg!(any(debug_assertions, feature = "store")) {
+        match upgrade::route_launch(&args) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(error) => {
+                win32::show_error_message_box(&error);
+                return;
+            }
         }
-        if win32::relaunch_as_admin() {
-            config::append_startup_log("Relaunched with Administrator elevation; parent exiting.");
-            return;
-        }
-        config::append_startup_log(
-            "Elevation declined or unavailable; continuing in standard user mode.",
-        );
     }
-
-    // Reconcile single-instance activation vs. clean in-place version upgrade:
-    // - Same version running -> brings existing window to front and exits.
-    // - Newer version opened -> cooperatively stops old running version, upgrades existing path in-place, and cleans up old copies!
-    let stopped_old_paths = match win32::reconcile_version_and_single_instance(
-        just_updated_ver.as_deref(),
-        just_installed_from.as_deref(),
-        no_relocate,
-    ) {
-        win32::StartupInstanceDecision::ExitActivatedExisting => {
-            config::append_startup_log(
-                "Same/newer version already running; brought existing window to front and exited.",
-            );
-            return;
-        }
-        win32::StartupInstanceDecision::ExitUpgradedExistingPath => {
-            config::append_startup_log(
-                "Upgraded existing installed KeySwitch.exe in-place and launched it; temporary copy exiting.",
-            );
-            return;
-        }
-        win32::StartupInstanceDecision::ContinueAsPrimary { stopped_old_paths } => stopped_old_paths,
-    };
-
-    if just_updated_ver.is_some() {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-
-    // Atomically acquire and hold the Win32 single-instance mutex for the lifetime of this process.
-    if !win32::acquire_single_instance(just_updated_ver.is_some() || !stopped_old_paths.is_empty()) {
-        config::append_startup_log(
-            "Concurrent startup lost mutex race; existing instance activated, exiting cleanly.",
-        );
+    if !win32::acquire_single_instance(just_updated_ver.is_some()) {
         return;
     }
 
     config::append_startup_log(&format!(
-        "Primary KeySwitch v{} starting (admin={}, args={:?})",
+        "Primary KeySwitch v{} starting (admin={})",
         updater::APP_VERSION,
         win32::is_running_as_admin(),
-        args
     ));
-
-    updater::cleanup_leftover_update_files();
-    win32::spawn_post_startup_cleanup_and_system_sync(just_installed_from, stopped_old_paths);
 
     let start_minimized_arg = args.iter().any(|a| a == "--minimized");
     let autostart_arg = args.iter().any(|a| a == "--autostart");
 
-    let mut loaded_config = config::load_config();
+    let mut loaded_config = match config::load_config() {
+        Ok(config) => config,
+        Err(error) => {
+            config::append_startup_log(&error);
+            if !args.iter().any(|arg| arg == "--managed-start") {
+                win32::show_error_message_box(&error);
+            }
+            return;
+        }
+    };
     loaded_config.settings.start_with_windows = win32::is_autostart_enabled();
 
     // Manual user launches (no --minimized / --autostart CLI flag) ALWAYS open the Dashboard window!
@@ -344,6 +341,10 @@ fn main() {
         .manage(shared_state)
         .manage(update_state)
         .invoke_handler(tauri::generate_handler![
+            ai_monitor::undo_correction,
+            monitor::current_layout,
+            overlay_preferences,
+            dashboard_ready,
             get_initial_state,
             scan_apps,
             get_layouts,
@@ -383,6 +384,21 @@ fn main() {
                 config::append_startup_log(&format!("Warning: alert overlay build failed: {}", e));
             }
             win32::init_alert_overlay_styles();
+            tauri::WebviewWindowBuilder::new(
+                app, "undo", tauri::WebviewUrl::App("undo.html".into()),
+            )
+            .title("KeySwitch Undo")
+            .inner_size(236.0, 52.0)
+            .decorations(false)
+            .resizable(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .focusable(false)
+            .shadow(false)
+            .visible(false)
+            .build()?;
 
             // Resilient System Tray setup (if Windows Explorer taskbar isn't ready yet at fast logon, retry once)
             if let Err(e) = tray::setup_tray(&handle, state_for_setup.clone()) {
@@ -402,7 +418,9 @@ fn main() {
 
             ai_monitor::start_ai_keyboard_monitor(handle.clone(), state_for_setup.clone());
             monitor::start_window_monitor(handle.clone(), state_for_setup.clone());
-            updater::start_background_update_watcher(handle.clone(), update_state_for_setup.clone());
+            if !cfg!(feature = "store") {
+                updater::start_background_update_watcher(handle.clone(), update_state_for_setup.clone());
+            }
 
             if let Some(window) = app.get_webview_window("main") {
                 if should_hide_on_start {
@@ -431,6 +449,8 @@ fn main() {
             err
         );
         config::append_startup_log(&format!("FATAL Tauri run error: {}", err));
-        win32::show_error_message_box(&msg);
+        if !args.iter().any(|arg| arg.starts_with("--ready=")) {
+            win32::show_error_message_box(&msg);
+        }
     }
 }

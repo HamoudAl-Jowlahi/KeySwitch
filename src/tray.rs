@@ -27,7 +27,7 @@ pub fn setup_tray(app: &AppHandle, state: Arc<SharedState>) -> tauri::Result<()>
     let state_for_menu = state.clone();
     TrayIconBuilder::with_id("keyswitch-tray")
         .icon(icon)
-        .tooltip("KeySwitch — نظام تبديل لغة الكيبورد الذكي")
+        .tooltip("KeySwitch Flow — إدارة تخطيطات لوحة المفاتيح")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
@@ -40,20 +40,22 @@ pub fn setup_tray(app: &AppHandle, state: Arc<SharedState>) -> tauri::Result<()>
             }
             "smart_alert" => {
                 if let Ok(mut cfg) = state_for_menu.config.lock() {
-                    cfg.settings.smart_alert_mode = !cfg.settings.smart_alert_mode;
-                    if cfg.settings.smart_alert_mode {
-                        cfg.settings.enabled = true;
+                    let mut settings = cfg.settings.clone();
+                    settings.smart_alert_mode = !settings.smart_alert_mode;
+                    settings.enabled |= settings.smart_alert_mode;
+                    if config::update_settings(&mut cfg, settings).is_ok() {
+                        let _ = app.emit("settings-updated", &cfg.settings);
                     }
-                    let _ = config::save_config(&cfg);
-                    let _ = app.emit("settings-updated", &cfg.settings);
                 }
                 crate::ai_monitor::sync_ai_enabled_flag(&state_for_menu);
             }
             "toggle" => {
                 if let Ok(mut cfg) = state_for_menu.config.lock() {
-                    cfg.settings.enabled = !cfg.settings.enabled;
-                    let _ = config::save_config(&cfg);
-                    let _ = app.emit("settings-updated", &cfg.settings);
+                    let mut settings = cfg.settings.clone();
+                    settings.enabled = !settings.enabled;
+                    if config::update_settings(&mut cfg, settings).is_ok() {
+                        let _ = app.emit("settings-updated", &cfg.settings);
+                    }
                 }
                 crate::ai_monitor::sync_ai_enabled_flag(&state_for_menu);
             }
