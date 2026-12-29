@@ -59,12 +59,11 @@
   <div class="metrics">
     <div class="panel"><i data-icon="stars"></i><span data-t="إجمالي التصحيحات|Total corrections"></span><b id="total"></b></div>
     <div class="panel"><i data-icon="clock"></i><span data-t="الوقت الموفّر تقريبًا|Estimated time saved"></span><b id="saved"></b></div>
-    <div class="panel"><i data-icon="undo"></i><span data-t="مرات استخدام زر التراجع|Undo button uses"></span><b id="undone"></b></div>
   </div>
   <article class="panel"><h2 data-t="مصدر التصحيحات|Correction breakdown"></h2>
     <label><span data-t="تصحيح تلقائي|Automatic"></span><b id="automatic"></b></label><progress id="autoBar"></progress>
     <label><span data-t="بموافقتك بعد التنبيه|Confirmed after alert"></span><b id="confirmed"></b></label><progress id="confirmBar"></progress>
-    <p data-t="نقدّر الوقت على أساس إعادة كتابة ٤ أحرف في الثانية، ونستبعد ما أُلغي بزر التراجع.|Time assumes retyping 4 characters per second and excludes corrections reversed with Undo."></p>
+    <p data-t="نقدّر الوقت على أساس إعادة كتابة ٤ أحرف في الثانية.|Time assumes retyping 4 characters per second."></p>
   </article>
 </section>
 <section id="settings" hidden>
@@ -82,6 +81,7 @@
       <label><strong data-t="الموضع|Position"></strong><select id="alert_position"><option value="top" data-t="أعلى الشاشة|Top"></option><option value="center" data-t="المنتصف|Center"></option><option value="bottom" data-t="أسفل الشاشة|Bottom"></option></select></label>
       <label><strong data-t="الحجم|Size"></strong><select id="alert_size"><option value="small" data-t="صغير|Small"></option><option value="medium" data-t="متوسط|Medium"></option><option value="large" data-t="كبير|Large"></option></select></label>
       <label><strong data-t="وميض الشاشة|Screen flash"></strong><input id="alert_flash" type="checkbox" role="switch"></label>
+      <label><strong data-t="نغمة التنبيه|Alert sound"></strong><input id="alert_sound" type="checkbox" role="switch"></label>
     </div>
     <div id="preview"><b dir="ltr">lvpfh &nbsp; → &nbsp; مرحبا</b></div>
   </article>

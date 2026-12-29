@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
@@ -33,80 +33,11 @@ static SMART_ALERT_HAS_TRAILING_SPACE: AtomicBool = AtomicBool::new(false);
 static SMART_ALERT_SHOWN_EPOCH_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_TYPED_CHAR_EPOCH_MS: AtomicU64 = AtomicU64::new(0);
 static INPUT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-static LAST_UNDO: std::sync::Mutex<Option<Undo>> = std::sync::Mutex::new(None);
-
-struct Undo {
-    window: isize,
-    focus: isize,
-    sequence: u64,
-    original: String,
-    replaced: usize,
-    script: ActiveScript,
-    created: Instant,
-}
-
-impl Undo {
-    fn new(window: HWND, focus: isize, sequence: u64, mut original: String, replacement: &str, script: ActiveScript) -> Self {
-        if script == ActiveScript::English && win32::is_caps_lock_on() {
-            original = original.chars().map(|c| {
-                if c.is_ascii_uppercase() { c.to_ascii_lowercase() } else { c.to_ascii_uppercase() }
-            }).collect();
-        }
-        Self {
-            window: window.0 as isize, focus, sequence, original,
-            replaced: replacement.chars().count(), script, created: Instant::now(),
-        }
-    }
-}
-
-fn cancel_undo(app: &AppHandle, sequence: Option<u64>) {
-    let removed = LAST_UNDO.lock().ok().and_then(|mut entry| {
-        entry.take_if(|item| sequence.is_none_or(|id| item.sequence == id))
-    });
-    if removed.is_some() {
-        if let Some(window) = app.get_webview_window("undo") {
-            let _ = window.hide();
-        }
-    }
-}
-
-fn record_correction(state: &SharedState, app: &AppHandle, undo: Undo, automatic: bool) {
-    let sequence = undo.sequence;
-    let chars = undo.replaced;
-    let fg = HWND(undo.window as *mut _);
-    if let Some(window) = app.get_webview_window("undo") {
-        if let Ok(mut slot) = LAST_UNDO.lock() {
-            *slot = Some(undo);
-        }
-        let _ = app.emit_to("undo", "undo-ready", sequence);
-        if let Ok(hwnd) = window.hwnd() {
-            win32::show_undo_button(HWND(hwnd.0), fg);
-        }
-        let handle = app.clone();
-        thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(7);
-            while Instant::now() < deadline && sequence == INPUT_SEQUENCE.load(Ordering::SeqCst) {
-                thread::sleep(Duration::from_millis(40));
-                if win32::mouse_pressed_outside_undo(&window) {
-                    break;
-                }
-            }
-            cancel_undo(&handle, Some(sequence));
-        });
-    }
-    update_usage(state, app, |usage| {
-        if automatic {
-            usage.automatic = usage.automatic.saturating_add(1);
-        } else {
-            usage.confirmed = usage.confirmed.saturating_add(1);
-        }
-        usage.characters = usage.characters.saturating_add(chars as u64);
-    });
-}
-
-fn update_usage(state: &SharedState, app: &AppHandle, change: impl FnOnce(&mut crate::models::Usage)) {
+fn record_correction(state: &SharedState, app: &AppHandle, characters: usize, automatic: bool) {
     let Ok(mut cfg) = state.config.lock() else { return };
-    change(&mut cfg.usage);
+    let count = if automatic { &mut cfg.usage.automatic } else { &mut cfg.usage.confirmed };
+    *count = count.saturating_add(1);
+    cfg.usage.characters = cfg.usage.characters.saturating_add(characters as u64);
     if let Err(error) = config::save_config(&cfg) {
         config::append_startup_log(&error);
     }
@@ -115,35 +46,6 @@ fn update_usage(state: &SharedState, app: &AppHandle, change: impl FnOnce(&mut c
     let _ = app.emit_to("main", "usage-updated", usage);
 }
 
-#[tauri::command]
-pub fn undo_correction(app: AppHandle, state: tauri::State<'_, Arc<SharedState>>, sequence: u64) -> bool {
-    let pending = LAST_UNDO.lock().ok().and_then(|mut entry| {
-        entry.take_if(|item| item.sequence == sequence)
-    });
-    let Some(undo) = pending else { return false };
-    if let Some(window) = app.get_webview_window("undo") {
-        let _ = window.hide();
-    }
-    let Some((fg, _, _)) = get_foreground_ai_mode(&state) else { return false };
-    if fg.0 as isize != undo.window || undo.created.elapsed() > Duration::from_secs(7) {
-        return false;
-    }
-    let primary = if undo.script == ActiveScript::Arabic { 1 } else { 9 };
-    let Some(hkl) = state.layouts.lock().ok().and_then(|layouts| {
-        layouts.iter().find(|layout| layout.primary_lang_id == primary).map(|layout| layout.hkl_raw as isize)
-    }) else { return false };
-    if INPUT_SEQUENCE.load(Ordering::SeqCst) != sequence
-        || !win32::replace_typed_word_and_switch(fg, undo.focus, undo.replaced, &undo.original, hkl)
-    {
-        return false;
-    }
-    notify_window_changed();
-    update_usage(&state, &app, |usage| {
-        usage.undone = usage.undone.saturating_add(1);
-        usage.characters = usage.characters.saturating_sub(undo.replaced as u64);
-    });
-    true
-}
 static OVERLAY_HIDE_GEN: AtomicU64 = AtomicU64::new(0);
 
 static SWALLOW_NEXT_RETURN_KEYUP: AtomicBool = AtomicBool::new(false);
@@ -593,6 +495,7 @@ fn emit_and_show_smart_alert(
     current_strokes: &[MappedKey],
     play_flash: bool,
     app_handle: &AppHandle,
+    state: &SharedState,
 ) {
     let (typed_preview, mut converted_preview, _, _) =
         build_alert_state_strings(alert, current_strokes);
@@ -637,6 +540,9 @@ fn emit_and_show_smart_alert(
         play_flash,
     };
     let _ = app_handle.emit_to("alert", "smart-alert-show", &payload);
+    if play_flash && state.config.lock().is_ok_and(|config| config.settings.alert_sound) {
+        win32::play_alert_sound();
+    }
 }
 
 fn hide_smart_alert(active_alert: &mut Option<PendingSmartAlert>, app_handle: &AppHandle) {
@@ -683,7 +589,6 @@ fn apply_sentence_correction(
     fg_hwnd: HWND,
     expected_focus: isize,
     sequence: u64,
-    original: &str,
     decision: &CorrectionDecision,
     current_script: ActiveScript,
     sentence_history: &mut Vec<CompletedWord>,
@@ -720,21 +625,16 @@ fn apply_sentence_correction(
     }
     retro_words.reverse();
 
-    let mut original_text = String::new();
     let mut full_replacement = String::new();
     for w in &retro_words {
-        original_text.push_str(&strokes_to_script_word(&w.strokes, current_script));
-        original_text.push(' ');
         match decision.target_script {
             ActiveScript::Arabic => full_replacement.push_str(&w.ar_word),
             ActiveScript::English => full_replacement.push_str(&w.en_word),
         }
         full_replacement.push(' ');
     }
-    original_text.push_str(original);
     full_replacement.push_str(&decision.corrected_word);
     if append_space {
-        original_text.push(' ');
         full_replacement.push(' ');
     }
     if decision.target_script == ActiveScript::English && win32::is_caps_lock_on() {
@@ -757,9 +657,7 @@ fn apply_sentence_correction(
         return None;
     }
 
-    record_correction(state, app_handle, Undo::new(
-        fg_hwnd, expected_focus, sequence, original_text, &full_replacement, current_script,
-    ), true);
+    record_correction(state, app_handle, full_replacement.chars().count(), true);
     sentence_history.clear();
 
     let fg_raw = fg_hwnd.0 as isize;
@@ -795,7 +693,7 @@ fn execute_confirmed_smart_alert(
     app_handle: &AppHandle,
     state: &SharedState,
 ) -> Option<(isize, ActiveScript)> {
-    let (mut original_text, _, total_backspaces, mut full_replacement) =
+    let (_, _, total_backspaces, mut full_replacement) =
         build_alert_state_strings(&alert, current_strokes);
     if alert.target_script == ActiveScript::English && win32::is_caps_lock_on() {
         full_replacement = full_replacement.to_ascii_uppercase();
@@ -836,12 +734,7 @@ fn execute_confirmed_smart_alert(
         return None;
     }
 
-    if alert.trailing_space && current_strokes.is_empty() {
-        original_text.push(' ');
-    }
-    record_correction(state, app_handle, Undo::new(
-        target_fg, expected_focus, sequence, original_text, &full_replacement, alert.current_script,
-    ), false);
+    record_correction(state, app_handle, full_replacement.chars().count(), false);
     let fg_raw = target_fg.0 as isize;
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(35));
@@ -1025,6 +918,7 @@ fn run_ai_worker(
                                                 &strokes,
                                                 true,
                                                 &app_handle,
+                                                &state,
                                             );
                                             active_alert = Some(alert);
                                         }
@@ -1034,7 +928,6 @@ fn run_ai_worker(
                                                 fg_hwnd,
                                                 active_input_focus,
                                                 last_sequence,
-                                                &orig_typed,
                                                 &decision,
                                                 script,
                                                 &mut sentence_history,
@@ -1066,9 +959,6 @@ fn run_ai_worker(
             continue;
         };
 
-        if matches!(msg, KeyMsg::KeyPress { .. } | KeyMsg::ResetBuffer | KeyMsg::ManualLayoutSwitch) {
-            cancel_undo(&app_handle, None);
-        }
         match msg {
             KeyMsg::ResetBuffer => {
                 active_input_focus = 0;
@@ -1312,7 +1202,7 @@ fn run_ai_worker(
                             user_dismissed_word = false;
                             pending_word_memory = None;
                         } else if let Some(ref al) = active_alert {
-                            emit_and_show_smart_alert(al, &strokes, false, &app_handle);
+                            emit_and_show_smart_alert(al, &strokes, false, &app_handle, &state);
                         }
                         idle_checked = false;
                         continue;
@@ -1382,7 +1272,7 @@ fn run_ai_worker(
                             strokes.clear();
                         }
                         alert.trailing_space = true;
-                        emit_and_show_smart_alert(alert, &strokes, false, &app_handle);
+                        emit_and_show_smart_alert(alert, &strokes, false, &app_handle, &state);
                         idle_checked = false;
                         continue;
                     }
@@ -1445,6 +1335,7 @@ fn run_ai_worker(
                                                         &strokes,
                                                         true,
                                                         &app_handle,
+                                                        &state,
                                                     );
                                                     active_alert = Some(alert);
                                                     triggered = true;
@@ -1457,7 +1348,6 @@ fn run_ai_worker(
                                                             fg_hwnd,
                                                             active_input_focus,
                                                             last_sequence,
-                                                            &orig_typed,
                                                             &decision,
                                                             script,
                                                             &mut sentence_history,
@@ -1571,7 +1461,7 @@ fn run_ai_worker(
                                 confirmed_script = Some(sc);
                                 confirmed_streak = 2;
                             } else {
-                                emit_and_show_smart_alert(alert, &strokes, false, &app_handle);
+                                emit_and_show_smart_alert(alert, &strokes, false, &app_handle, &state);
                             }
                         } else {
                             hide_smart_alert(&mut active_alert, &app_handle);
@@ -1675,6 +1565,7 @@ fn run_ai_worker(
                                                 &strokes,
                                                 true,
                                                 &app_handle,
+                                                &state,
                                             );
                                             active_alert = Some(alert);
                                         }
@@ -1684,7 +1575,6 @@ fn run_ai_worker(
                                                 fg_hwnd,
                                                 active_input_focus,
                                                 last_sequence,
-                                                &orig_typed,
                                                 &decision,
                                                 script,
                                                 &mut sentence_history,

@@ -1,5 +1,0 @@
-{
-  "identifier": "undo",
-  "windows": ["undo"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-overlay-preferences", "allow-undo"]
-}

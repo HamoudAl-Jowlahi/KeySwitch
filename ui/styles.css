@@ -48,6 +48,7 @@ small{display:block;font-size:12.5px;font-weight:400}
 .toolbar{margin:18px 0 10px}
 .toolbar select,.group button,.row button{font-size:13px;padding:5px 10px}
 .modes,.metrics{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 .modes button{position:relative;justify-content:start;padding:15px;text-align:start;white-space:normal;gap:12px}
 .modes i{width:36px;height:36px;padding:8px;border-radius:11px;background:var(--soft);color:var(--sub)}
 .modes button:after{content:"";width:11px;height:11px;border-radius:50%;border:1.5px solid var(--line);margin-inline-start:auto;flex-shrink:0}

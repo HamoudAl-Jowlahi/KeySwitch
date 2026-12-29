@@ -6,7 +6,7 @@
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap11 desktop rescap">
   <Identity Name="HamoudKJ.Dev.KeySwitchFlow" Publisher="CN=F700DBE4-F0DE-43B0-87E3-C19114206652"
-            Version="1.2.0.0" ProcessorArchitecture="x64"/>
+            Version="1.2.1.0" ProcessorArchitecture="x64"/>
   <Properties>
     <DisplayName>KeySwitch Flow</DisplayName>
     <PublisherDisplayName>HamoudKJ.Dev</PublisherDisplayName>

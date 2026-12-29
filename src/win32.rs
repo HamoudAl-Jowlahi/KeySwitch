@@ -317,40 +317,18 @@ pub fn hide_alert_overlay() {
     }
 }
 
-pub fn show_undo_button(button: HWND, foreground: HWND) {
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+pub fn play_alert_sound() {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, SND_NOSTOP};
+    // PlaySound reads this immutable buffer asynchronously.
+    #[repr(align(4))]
+    struct Sound([u8; include_bytes!("../assets/alert.wav").len()]);
+    static SOUND: Sound = Sound(*include_bytes!("../assets/alert.wav"));
     unsafe {
-        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let mut rect = Default::default();
-        if !GetMonitorInfoW(monitor, &mut info).as_bool() || GetWindowRect(button, &mut rect).is_err() {
-            return;
-        }
-        let width = rect.right - rect.left;
-        let height = rect.bottom - rect.top;
-        let flags = GetWindowLongPtrW(button, GWL_EXSTYLE) | WS_EX_NOACTIVATE.0 as isize;
-        SetWindowLongPtrW(button, GWL_EXSTYLE, flags);
-        let _ = SetWindowPos(button, HWND_TOPMOST, info.rcWork.right - width - 20,
-            info.rcWork.bottom - height - 20, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
-}
-
-pub fn mouse_pressed_outside_undo(window: &tauri::WebviewWindow) -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
-    unsafe {
-        if GetAsyncKeyState(VK_LBUTTON.0 as i32) >= 0 && GetAsyncKeyState(VK_RBUTTON.0 as i32) >= 0 {
-            return false;
-        }
-        let Ok(hwnd) = window.hwnd() else { return true };
-        let mut rect = Default::default();
-        let mut cursor = Default::default();
-        GetWindowRect(HWND(hwnd.0), &mut rect).is_err() || GetCursorPos(&mut cursor).is_err()
-            || !(rect.left..rect.right).contains(&cursor.x)
-            || !(rect.top..rect.bottom).contains(&cursor.y)
+        let _ = PlaySoundW(
+            PCWSTR(SOUND.0.as_ptr().cast()),
+            None,
+            SND_ASYNC | SND_MEMORY | SND_NODEFAULT | SND_NOSTOP,
+        );
     }
 }
 

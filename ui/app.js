@@ -129,7 +129,6 @@ const paths = {
   plus:"M12 4v16M4 12h16",switch:"M3 8h17l-5-5M21 16H4l5 5",
   bell:"M5 10a7 7 0 0 1 14 0q0 5 2 7H3q2-2 2-7M10 20q2 3 4 0",
   stars:"M10 4Q9 12 2 13q7 1 8 9 1-8 8-9-7-1-8-9M19 2v6m-3-3h6",
-  undo:"M8 4 3 9l5 5M3 9h11q7 0 7 6t-7 6",
   clock:"M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M12 6v6l4 2"
 };
 each("[data-icon]", i => {
@@ -298,7 +297,7 @@ function renderStats() {
   const usage = state.usage;
   const total = usage.automatic + usage.confirmed;
   $("total").textContent = total;
-  for(const key of ["automatic","confirmed","undone"]) $(key).textContent = usage[key];
+  for(const key of ["automatic","confirmed"]) $(key).textContent = usage[key];
   $("autoBar").max = $("confirmBar").max = total || 1;
   $("autoBar").value = usage.automatic;
   $("confirmBar").value = usage.confirmed;

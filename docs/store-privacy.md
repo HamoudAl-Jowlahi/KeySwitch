@@ -4,7 +4,7 @@
 
 **الناشر HamoudKJ.Dev · الإصدار 1.2**
 
-يعمل KeySwitch Flow على جهازك دون حساب. يقرأ التطبيق أسماء البرامج ومساراتها وعنوان النافذة النشطة ولغة لوحة المفاتيح لعرض قائمة البرامج وتطبيق قواعد اللغة. عند تفعيل الميزات الذكية يستخدم مراقبًا عامًا لأحداث لوحة المفاتيح ويحلّل الكتابة محليًا لاكتشاف استخدام لغة خاطئة. يمكنه عرض النص في تنبيه على شاشتك أو استبداله في حقل الكتابة حسب الوضع المختار. يحتفظ بآخر تصحيح مؤقتًا لإتاحة التراجع لمدة تصل إلى سبع ثوانٍ.
+يعمل KeySwitch Flow على جهازك دون حساب. يقرأ التطبيق أسماء البرامج ومساراتها وعنوان النافذة النشطة ولغة لوحة المفاتيح لعرض قائمة البرامج وتطبيق قواعد اللغة. عند تفعيل الميزات الذكية يستخدم مراقبًا عامًا لأحداث لوحة المفاتيح ويحلّل الكتابة محليًا لاكتشاف استخدام لغة خاطئة. يمكنه عرض النص في تنبيه على شاشتك أو استبداله في حقل الكتابة حسب الوضع المختار.
 
 يحفظ التطبيق على جهازك الإعدادات وقواعد البرامج والمسارات والاستثناءات وعدّادات الاستخدام. يمكن أن تحفظ الذاكرة الذكية كلمات أو عبارات عند إضافتها يدويًا أو عند رفض الاقتراحات والتراجع عنها. هذا قد يشمل نصًا حساسًا. تُحفظ البيانات في ملف إعدادات محلي قابل للقراءة، وقد يتضمن سجل التشخيص المحلي معلومات عن بدء التشغيل والأخطاء.
 
@@ -18,7 +18,7 @@
 
 **Publisher HamoudKJ.Dev · Version 1.2**
 
-KeySwitch Flow runs on your device without an account. It reads application names and paths, the active window title and keyboard layout to list applications and apply language rules. Smart features use a global keyboard hook and process input locally to identify text typed with the wrong layout. Depending on your mode, the app can display the text on screen or replace it in the active input field. The latest correction is temporarily retained for up to seven seconds for Undo.
+KeySwitch Flow runs on your device without an account. It reads application names and paths, the active window title and keyboard layout to list applications and apply language rules. Smart features use a global keyboard hook and process input locally to identify text typed with the wrong layout. Depending on your mode, the app can display the text on screen or replace it in the active input field.
 
 Local settings include application rules and paths, exclusions, preferences and usage counts. Smart memory may save words or phrases you add manually, dismiss or undo. These can include sensitive text. Settings are stored in a readable local file. Local diagnostic logs may include startup and error details.
 

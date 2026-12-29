@@ -341,7 +341,6 @@ fn main() {
         .manage(shared_state)
         .manage(update_state)
         .invoke_handler(tauri::generate_handler![
-            ai_monitor::undo_correction,
             monitor::current_layout,
             overlay_preferences,
             dashboard_ready,
@@ -384,21 +383,6 @@ fn main() {
                 config::append_startup_log(&format!("Warning: alert overlay build failed: {}", e));
             }
             win32::init_alert_overlay_styles();
-            tauri::WebviewWindowBuilder::new(
-                app, "undo", tauri::WebviewUrl::App("undo.html".into()),
-            )
-            .title("KeySwitch Undo")
-            .inner_size(236.0, 52.0)
-            .decorations(false)
-            .resizable(false)
-            .transparent(true)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .focusable(false)
-            .shadow(false)
-            .visible(false)
-            .build()?;
 
             // Resilient System Tray setup (if Windows Explorer taskbar isn't ready yet at fast logon, retry once)
             if let Err(e) = tray::setup_tray(&handle, state_for_setup.clone()) {

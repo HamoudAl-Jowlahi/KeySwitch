@@ -14,7 +14,7 @@ KeySwitch Flow is a Win32 desktop utility built with Rust and Tauri. It uses Win
 
 1. Use Windows 10 or 11 x64 with Microsoft Edge WebView2 Runtime and English (US) and Arabic (101) keyboard layouts. No account is required. Select English in the sidebar for English UI.
 2. Set a language for Notepad, focus another application and return to Notepad. Verify the input language. Exclude Notepad, manually change languages, switch away and return. Restore the rule from Excluded.
-3. Select Smart alert, use English input in Notepad and type `lvpfh` then pause. Check the Arabic suggestion. Enter accepts, Space dismisses, and tapping Shift saves a word. Use Undo before typing again. Review saved words on the Smart memory page.
+3. Select Smart alert, use English input in Notepad and type `lvpfh` then pause. Check the Arabic suggestion. Enter accepts, Space dismisses, and tapping Shift saves a word. Review saved words on the Smart memory page.
 4. Clear the Notepad rule, choose Auto-correct and repeat with a word that is not protected. Verify Statistics. Close the dashboard to continue in the tray, then quit from the tray menu.
 5. Check Settings for appearance, sensitivity and startup. Restart the app and verify the settings. Elevated applications may block changes from a normal process.
 

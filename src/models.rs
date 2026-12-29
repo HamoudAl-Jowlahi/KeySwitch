@@ -85,6 +85,7 @@ pub struct AppSettings {
     pub alert_position: String,
     pub alert_size: String,
     pub alert_flash: bool,
+    pub alert_sound: bool,
     pub fallback_layout: Option<String>,
     /// Master switch for automatic keyboard switching
     #[serde(default = "default_true")]
@@ -123,6 +124,7 @@ impl Default for AppSettings {
             alert_position: "top".into(),
             alert_size: "medium".into(),
             alert_flash: true,
+            alert_sound: false,
             fallback_layout: None,
             enabled: true,
             smart_alert_mode: false,
@@ -146,7 +148,6 @@ pub struct Usage {
     pub automatic: u64,
     pub confirmed: u64,
     pub characters: u64,
-    pub undone: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -259,9 +260,12 @@ mod settings_tests {
             "rules":{"editor.exe":{"name":"Editor","exe_name":"editor.exe","exe_path":"","target_hkl":"0x409"}}
         }"#).unwrap();
         assert_eq!(config.settings.sensitivity, Sensitivity::Balanced);
+        assert!(!config.settings.alert_sound);
+        config.settings.alert_sound = true;
         assert_eq!(config.usage.characters, 0);
         config.settings.excluded_apps.push("Editor.exe".into());
         let mut copy: PersistedConfig = serde_json::from_slice(&serde_json::to_vec(&config).unwrap()).unwrap();
+        assert!(copy.settings.alert_sound);
         assert!(!copy.settings.applies_to("editor.EXE"));
         assert!(copy.settings.applies_to("anothereditor.exe"));
         copy.settings.excluded_apps.clear();

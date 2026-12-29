@@ -4,7 +4,7 @@
 
 The MSIX build runs as the current user. It uses a Windows startup task only when enabled and leaves updates to Microsoft Store. It does not run the standalone installer or GitHub updater. Both editions use a global keyboard hook for smart correction. Exclusions are matched by executable filename. Pause or quit the utility for sensitive input, particularly in browsers and custom password controls.
 
-Settings, per-app rules, exclusions, protected and learning words, and aggregate usage counts are stored in local configuration. The undo feature keeps the latest correction in memory for up to seven seconds. Statistics contain counts, not corrected words. Review and remove words on the Smart memory page. Startup and failure diagnostics are logged locally.
+Settings, per-app rules, exclusions, protected and learning words, and aggregate usage counts are stored in local configuration. Statistics contain counts, not corrected words. Review and remove words on the Smart memory page. Startup and failure diagnostics are logged locally.
 
 ## Standalone edition
 

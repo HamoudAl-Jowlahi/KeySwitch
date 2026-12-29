@@ -109,18 +109,16 @@ jobs:
           $noteLines = @(
             "### 🚀 ما الجديد في KeySwitch $tag",
             "",
-            "- **واجهة جديدة:** استثناء التطبيقات، ثلاث درجات للحساسية، إحصائيات محلية ومظهر يتبع النظام.",
-            "- **تراجع سريع:** استرجع النص خلال سبع ثوانٍ قبل متابعة الكتابة.",
-            "- **ترقية تلقائية:** يحتفظ التطبيق بالإعدادات والذاكرة الذكية، ويستعيد النسخة السابقة عند فشل تشغيل النسخة الجديدة.",
-            "- **التصحيح الذكي:** تحسين التعامل مع الكتابة السريعة والمسافات والحذف، وإظهار وضع التصحيح النشط.",
+            "- **إصلاح النافذة العائمة:** أزلنا زر التراجع الذي كان قد يعلق على الشاشة.",
+            "- **التنبيه الذكي:** أضفنا نغمة قصيرة اختيارية، معطّلة افتراضيًا.",
+            "- **ترقية تلقائية:** تحسين تنظيف النسخ الاحتياطية بعد نجاح الترقية، مع الحفاظ على الإعدادات والذاكرة الذكية.",
             "",
             "---",
             "",
             "### 🌐 What's New in $tag",
-            "- **New dashboard:** App exclusions, three sensitivity levels, local statistics and theme options.",
-            "- **Quick undo:** Restore your text for up to seven seconds before typing again.",
-            "- **Automatic upgrades:** Keep settings and Smart Memory, with rollback if the new dashboard fails to start.",
-            "- **Smart correction:** Improved handling of fast typing, repeated spaces, backspacing and mode selection.",
+            "- **Floating window fix:** Removed the Undo overlay that could remain stuck on screen.",
+            "- **Smart alert:** Added an optional chime, off by default.",
+            "- **Automatic upgrades:** Improved backup cleanup after successful updates while preserving settings and Smart Memory.",
             "",
             "---",
             "",
@@ -164,7 +162,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $tag = $env:RELEASE_TAG
           $assets = Get-ChildItem "dist\*" -Exclude "RELEASE_NOTES.md" | ForEach-Object { $_.FullName }
-          $title = "KeySwitch Flow $tag — واجهة جديدة واستثناءات وتحكّم بالتصحيح"
+          $title = "KeySwitch Flow $tag — إصلاح النافذة العائمة ونغمة التنبيه"
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {

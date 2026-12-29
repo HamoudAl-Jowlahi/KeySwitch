@@ -1,6 +1,6 @@
 [package]
 name = "keyswitch"
-version = "1.2.0"
+version = "1.2.1"
 description = "Automatic per-application Windows keyboard layout switcher"
 authors = ["KeySwitch"]
 edition = "2021"
@@ -26,6 +26,7 @@ sha2 = "0.11"
 version = "0.58"
 features = [
     "Win32_Foundation",
+    "Win32_Media_Audio",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",

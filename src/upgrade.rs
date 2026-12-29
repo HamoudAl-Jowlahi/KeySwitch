@@ -144,6 +144,26 @@ fn start_candidate(target: &Path, args: &[String], upgraded: bool) -> Result<(),
     }
 }
 
+fn remove_update_backup(path: &Path) {
+    for attempt in 0..10 {
+        match fs::remove_file(path) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) if attempt == 9 => {
+                config::append_startup_log(&format!("Upgrade backup cleanup: {error}"));
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
+fn clean_legacy_backup(dir: &Path) {
+    let path = dir.join("KeySwitch.old_ver.exe");
+    if version(&path).is_ok_and(|old| updater::is_newer_version(&old, updater::APP_VERSION)) {
+        remove_update_backup(&path);
+    }
+}
+
 // The previous image remains reachable until the new process reports successful setup.
 fn replace_and_start(
     target: &Path,
@@ -178,9 +198,7 @@ fn replace_and_start(
         return Err(error);
     }
     if installed {
-        if let Err(error) = fs::remove_file(backup) {
-            config::append_startup_log(&format!("Upgrade backup cleanup: {error}"));
-        }
+        remove_update_backup(backup);
     }
     Ok(())
 }
@@ -240,6 +258,7 @@ pub fn route_launch(args: &[String]) -> Result<bool, String> {
     })();
     let _ = fs::remove_file(staged);
     result?;
+    clean_legacy_backup(&dir);
     if win32::is_autostart_enabled() {
         win32::set_autostart_for_exe(true, &target)?;
     }

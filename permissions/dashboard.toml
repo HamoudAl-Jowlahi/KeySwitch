@@ -23,8 +23,3 @@ commands.allow = [
 identifier = "allow-overlay-preferences"
 description = "Read alert appearance and language."
 commands.allow = ["overlay_preferences"]
-
-[[permission]]
-identifier = "allow-undo"
-description = "Undo only the last pending correction."
-commands.allow = ["undo_correction"]
